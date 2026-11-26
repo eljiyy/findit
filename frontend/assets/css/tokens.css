@@ -1,0 +1,53 @@
+/*
+  FindIt Polibatam Design Tokens (WCAG AA audited on canvas #F9F8F6)
+  Canvas #F9F8F6 · Ink #1A1A19 (~17:1) · Muted #62605C (5.9:1)
+  Surface #EFEDE8 · Hairline #E3E1DC · Field border #8A877F (3.4:1)
+  Primary Accent #E05A10 (ink text on accent = 4.7:1)
+*/
+
+:root {
+  /* Fonts */
+  --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Core Warm Editorial Palette */
+  --bg-canvas: #F9F8F6;
+  --bg-surface: #EFEDE8;
+  --bg-surface-hover: #F2F0EC;
+  --bg-skeleton-mid: #F6F4F0;
+  --ink: #1A1A19;
+  --ink-muted: #62605C;
+  --ink-placeholder: rgba(26, 26, 25, 0.62);
+  --border-hairline: #E3E1DC;
+  --border-field: #8A877F;
+  --accent-clay: #E05A10;
+  --selection-bg: rgba(232, 93, 4, 0.15);
+
+  /* Semantic Status Palette (>= 6:1 contrast pairs) */
+  --emerald-50: #ecfdf5;
+  --emerald-100: #d1fae5;
+  --emerald-200: #a7f3d0;
+  --emerald-300: #6ee7b7;
+  --emerald-700: #047857;
+  --emerald-800: #065f46;
+  --emerald-950: #022c22;
+
+  --amber-100: #fef3c7;
+  --amber-200: #fde68a;
+  --amber-800: #92400e;
+
+  --rose-50: #fff1f2;
+  --rose-100: #ffe4e6;
+  --rose-200: #fecdd3;
+  --rose-300: #fda4af;
+  --rose-700: #be123c;
+  --rose-800: #9f1239;
+  --rose-950: #4c0519;
+
+  /* Layout & Radii */
+  --container-max: 1440px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+}

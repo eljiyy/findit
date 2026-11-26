@@ -1,0 +1,456 @@
+// Shared pure UI building blocks (StatusBadge, StatusTracker, DropZone, ItemCard, FeedStates, FilterBar, TopProgressBar)
+
+import { icons } from './icons.js';
+import { escHtml } from './printDocs.js';
+import { resolveMediaUrl } from './api.js';
+import { ADMIN_WA_NUMBER, formatRelativeTimeID } from './state.js';
+
+/* ==================== TOP PROGRESS BAR ==================== */
+let progressTimer = null;
+let hideTimer = null;
+let currentProgress = 0;
+
+export function renderTopProgressBar(active, fixed = true) {
+  return `
+    <div aria-hidden="true" class="top-progress ${fixed ? 'top-progress--fixed' : 'top-progress--absolute'}" data-top-progress="${fixed ? 'main' : 'demo'}">
+      <div class="top-progress__bar" style="width:${active ? 24 : 0}%;opacity:${active ? 1 : 0};"></div>
+    </div>
+  `;
+}
+
+export function updateTopProgressBar(el, active) {
+  if (!el) return;
+  const bar = el.querySelector('.top-progress__bar');
+  if (!bar) return;
+
+  if (active) {
+    window.clearTimeout(hideTimer);
+    if (!progressTimer) {
+      currentProgress = 12;
+      bar.style.opacity = '1';
+      bar.style.width = `${currentProgress}%`;
+      progressTimer = window.setInterval(() => {
+        currentProgress = currentProgress + (90 - currentProgress) * 0.18;
+        bar.style.width = `${currentProgress}%`;
+      }, 160);
+    }
+  } else {
+    if (progressTimer) {
+      window.clearInterval(progressTimer);
+      progressTimer = null;
+    }
+    if (currentProgress > 0 || bar.style.opacity === '1') {
+      bar.style.width = '100%';
+      hideTimer = window.setTimeout(() => {
+        bar.style.opacity = '0';
+        bar.style.width = '0%';
+        currentProgress = 0;
+      }, 420);
+    }
+  }
+}
+
+/* ==================== STATUS BADGES ==================== */
+export function renderTipeBadge(tipe) {
+  const tone = tipe === 'Hilang' ? 'badge-rose' : 'badge-green';
+  return `<span class="badge-status ${tone}">${escHtml(tipe)}</span>`;
+}
+
+export function renderCaseStatusBadge(status) {
+  const tone =
+    status === 'Dikembalikan' || status === 'Ditutup'
+      ? 'badge-green'
+      : status === 'Cocok/Ditemukan'
+        ? 'badge-amber'
+        : 'badge-neutral';
+  const label = status === 'Dikembalikan' || status === 'Ditutup' ? `Selesai · ${status}` : status;
+  return `<span class="badge-status ${tone}">${escHtml(label)}</span>`;
+}
+
+export function renderVerifBadge(verifikasi) {
+  const tone = verifikasi === 'Valid' ? 'badge-green' : verifikasi === 'Menunggu' ? 'badge-amber' : 'badge-rose';
+  const label = verifikasi === 'Menunggu' ? 'Menunggu verifikasi' : verifikasi;
+  return `<span class="badge-status ${tone}">${escHtml(label)}</span>`;
+}
+
+export function renderScoreBadge(skor = 0) {
+  const tier = skor >= 80 ? 'Tinggi' : skor >= 60 ? 'Sedang' : 'Rendah';
+  const tone = skor >= 80 ? 'badge-green' : skor >= 60 ? 'badge-amber' : 'badge-rose';
+  return `<span class="badge-score font-mono-id ${tone}">${Number(skor)}% · ${tier}</span>`;
+}
+
+/* ==================== STATUS TRACKER ==================== */
+export const CLAIM_STEPS = ['Diajukan', 'Verifikasi Bukti', 'Serah Terima'];
+
+export function renderStatusTracker(completed, label = 'Status klaim', compact = false) {
+  const stepsHtml = CLAIM_STEPS.map((step, i) => {
+    const done = i < completed;
+    const current = i === completed;
+    const last = i === CLAIM_STEPS.length - 1;
+    const dotSize = compact ? 'tracker-dot--sm' : 'tracker-dot--lg';
+    const dotState = done
+      ? 'tracker-dot--done'
+      : current
+        ? 'tracker-dot--current'
+        : 'tracker-dot--pending';
+    const lineState = done ? 'tracker-line--done' : 'tracker-line--pending';
+    const textSize = compact ? 'text-xs' : 'text-sm';
+    const textTone = done || current ? 'font-semibold text-ink' : 'text-muted';
+
+    return `
+      <li ${current ? 'aria-current="step"' : ''} class="tracker-step">
+        <div class="tracker-step__top">
+          <span class="font-mono-id tracker-dot ${dotSize} ${dotState}">
+            ${done ? icons.check(compact ? 'icon-12' : 'icon-16') : i + 1}
+          </span>
+          ${!last ? `<span aria-hidden="true" class="tracker-line ${lineState}"></span>` : ''}
+        </div>
+        <span class="${textSize} leading-5 ${textTone}" style="padding-right:0.5rem;">${step}</span>
+        ${!compact ? `<span class="meta-mono">${done ? 'Selesai' : current ? 'Berjalan' : 'Menunggu'}</span>` : ''}
+      </li>
+    `;
+  }).join('');
+
+  return `<ol aria-label="${escHtml(label)}" class="status-tracker">${stepsHtml}</ol>`;
+}
+
+/* ==================== DROPZONE ==================== */
+export function formatBytes(bytes) {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function renderDropZone({ id, label, hint, accept, value, error = '' }) {
+  const errorId = `${id}-error`;
+  if (value) {
+    const thumb = value.previewUrl
+      ? `<img src="${escHtml(resolveMediaUrl(value.previewUrl))}" alt="" style="width:100%;height:100%;object-fit:cover;" />`
+      : icons.fileText('icon-20 text-ink');
+    return `
+      <div class="flex-col gap-3" data-dropzone="${escHtml(id)}">
+        <span class="text-sm font-semibold text-ink">${escHtml(label)}</span>
+        <div class="dropzone-preview-box">
+          <div class="flex items-center justify-center overflow-hidden rounded-lg bg-hairline shrink-0" style="width:56px;height:56px;">
+            ${thumb}
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold text-ink">${escHtml(value.name)}</p>
+            <p class="meta-mono">${value.size ? formatBytes(value.size) : 'Gambar siap'}</p>
+          </div>
+          <button type="button" class="icon-btn icon-btn-hairline" data-dz-clear="${escHtml(id)}" aria-label="Hapus file ${escHtml(value.name)}">
+            ${icons.x('icon-16')}
+          </button>
+        </div>
+        ${error ? `<p id="${escHtml(errorId)}" role="alert" class="field-error">${icons.alertCircle('icon-16')}<span>${escHtml(error)}</span></p>` : ''}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="flex-col gap-3" data-dropzone="${escHtml(id)}">
+      <span class="text-sm font-semibold text-ink">${escHtml(label)}</span>
+      <label for="${escHtml(id)}" class="dropzone-area ${error ? 'is-error' : ''}" data-dz-label="${escHtml(id)}">
+        ${icons.upload('icon-20 text-ink')}
+        <span class="text-sm font-semibold text-ink" data-dz-prompt="${escHtml(id)}">Seret file ke sini atau pilih file</span>
+        <span class="meta-mono">${escHtml(hint)}</span>
+        <input
+          id="${escHtml(id)}"
+          type="file"
+          accept="${escHtml(accept)}"
+          class="sr-only"
+          data-dz-input="${escHtml(id)}"
+          ${error ? `aria-describedby="${escHtml(errorId)}" aria-invalid="true"` : ''}
+        />
+      </label>
+      ${error ? `<p id="${escHtml(errorId)}" role="alert" class="field-error">${icons.alertCircle('icon-16')}<span>${escHtml(error)}</span></p>` : ''}
+    </div>
+  `;
+}
+
+export function bindDropZone(container, id, { onSelect, onClear }) {
+  const label = container.querySelector(`[data-dz-label="${id}"]`);
+  const promptEl = container.querySelector(`[data-dz-prompt="${id}"]`);
+  const input = container.querySelector(`[data-dz-input="${id}"]`);
+  const clearBtn = container.querySelector(`[data-dz-clear="${id}"]`);
+
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => onClear());
+  }
+
+  if (label && input) {
+    label.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      label.classList.add('is-dragging');
+      if (promptEl) promptEl.textContent = 'Lepaskan untuk mengunggah';
+    });
+    label.addEventListener('dragleave', () => {
+      label.classList.remove('is-dragging');
+      if (promptEl) promptEl.textContent = 'Seret file ke sini atau pilih file';
+    });
+    label.addEventListener('drop', (e) => {
+      e.preventDefault();
+      label.classList.remove('is-dragging');
+      if (promptEl) promptEl.textContent = 'Seret file ke sini atau pilih file';
+      const file = e.dataTransfer?.files?.[0];
+      if (file) onSelect(file);
+    });
+    input.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) onSelect(file);
+      e.target.value = '';
+    });
+  }
+}
+
+/* ==================== FILTER BAR & CHIPS ==================== */
+export const LOCATION_CHIPS = [
+  { key: 'utama', label: 'Gedung Utama' },
+  { key: 'tekno', label: 'Gedung Tekno' },
+  { key: 'parkir', label: 'Parkiran' },
+  { key: 'kantin', label: 'Kantin' },
+];
+
+export const CATEGORY_GROUPS = [
+  { key: 'elektronik', label: 'Elektronik' },
+  { key: 'kunci', label: 'Kunci' },
+  { key: 'ktm', label: 'KTM' },
+  { key: 'pribadi', label: 'Pribadi' },
+];
+
+export function renderSearchField(id, value) {
+  return `
+    <div class="search-wrap">
+      <label for="${escHtml(id)}" class="sr-only">Cari laporan</label>
+      ${icons.search('search-wrap__icon')}
+      <input
+        id="${escHtml(id)}"
+        type="text"
+        enterkeyhint="search"
+        autocomplete="off"
+        value="${escHtml(value)}"
+        placeholder="Cari barang atau #FND-014"
+        class="search-input"
+        data-search-input="${escHtml(id)}"
+      />
+      <button
+        type="button"
+        class="search-clear-btn"
+        data-search-clear="${escHtml(id)}"
+        aria-label="Hapus kata kunci"
+        style="display:${value ? 'inline-flex' : 'none'};"
+      >
+        ${icons.x('icon-16')}
+      </button>
+    </div>
+  `;
+}
+
+export function renderLocationChips(value, scope = 'feed') {
+  const chips = LOCATION_CHIPS.map((chip) => {
+    const active = value === chip.key;
+    return `
+      <button
+        type="button"
+        aria-pressed="${active ? 'true' : 'false'}"
+        data-loc-chip="${chip.key}"
+        data-scope="${scope}"
+        class="location-chip filter-chip ${active ? 'is-active' : ''}"
+      >
+        ${active ? icons.check('icon-14') : ''}
+        <span>${chip.label}</span>
+      </button>
+    `;
+  }).join('');
+  return `<div role="group" aria-label="Lokasi kampus" class="chip-group">${chips}</div>`;
+}
+
+export function renderCategoryToggles(groups, scope = 'feed') {
+  const btns = CATEGORY_GROUPS.map((g) => {
+    const active = groups.includes(g.key);
+    return `
+      <button
+        type="button"
+        aria-pressed="${active ? 'true' : 'false'}"
+        data-cat-chip="${g.key}"
+        data-scope="${scope}"
+        class="category-toggle filter-chip ${active ? 'is-active' : ''}"
+      >
+        ${active ? icons.check('icon-14') : ''}
+        <span>${g.label}</span>
+      </button>
+    `;
+  }).join('');
+  return `<div role="group" aria-label="Kategori barang" class="chip-group">${btns}</div>`;
+}
+
+export function renderFilterBar({ idPrefix = 'feed', location, groups, query, hasFilter }) {
+  return `
+    <div class="filter-bar">
+      <div class="filter-bar__search">
+        ${renderSearchField(`${idPrefix}-search`, query)}
+      </div>
+      ${renderLocationChips(location, idPrefix)}
+      ${renderCategoryToggles(groups, idPrefix)}
+      ${
+        hasFilter
+          ? `<button type="button" data-filter-reset="${idPrefix}" class="text-link-btn ml-auto">Reset</button>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+/* ==================== ITEM CARD & FEED STATES ==================== */
+export function renderItemCard(item, wide = false) {
+  const triggerLabel = item.tipe === 'Ditemukan' ? 'Detail & Ajukan Klaim' : 'Detail & Info Temuan';
+  const waHref = `https://wa.me/${ADMIN_WA_NUMBER}?text=${encodeURIComponent(
+    `Halo Petugas FindIt, saya ingin menanyakan laporan #${item.kode_laporan} "${item.nama_barang}" di ${item.lokasi}.`
+  )}`;
+  const fotoUrl = resolveMediaUrl(item.foto);
+
+  return `
+    <article class="item-card ${wide ? 'item-card--wide' : ''}" data-item-id="${item.id_laporan}">
+      <div class="item-card__media">
+        <img src="${escHtml(fotoUrl)}" alt="" loading="lazy" class="item-card__img" />
+      </div>
+      <div class="item-card__body">
+        <div class="item-card__meta-row">
+          <button
+            type="button"
+            class="font-mono-id item-card__copy-id"
+            data-copy-id="${escHtml(item.kode_laporan)}"
+            aria-label="Salin ID ${escHtml(item.kode_laporan)}"
+          >
+            <span>#${escHtml(item.kode_laporan)}</span>
+            <span class="item-card__copy-icon" data-copy-icon>${icons.copy('icon-14')}</span>
+          </button>
+          <time datetime="${escHtml(item.dibuat)}" class="meta-mono">
+            ${escHtml(formatRelativeTimeID(item.dibuat, item.tanggal))}
+          </time>
+        </div>
+
+        <h3 class="item-card__title">${escHtml(item.nama_barang)}</h3>
+
+        <span class="location-tag font-mono-id">
+          ${icons.mapPin('icon-14')}
+          <span class="truncate">${escHtml(item.lokasi)}</span>
+        </span>
+
+        <p class="item-card__desc">${escHtml(item.ciri)}</p>
+
+        <div class="item-card__badges">
+          ${renderTipeBadge(item.tipe)}
+          ${renderCaseStatusBadge(item.status)}
+          ${item.verifikasi !== 'Valid' ? renderVerifBadge(item.verifikasi) : ''}
+        </div>
+
+        <div class="item-card__footer">
+          <button
+            type="button"
+            class="card-link"
+            data-inspect-id="${item.id_laporan}"
+            aria-label="${escHtml(triggerLabel)}: ${escHtml(item.nama_barang)}"
+          >
+            <span>${triggerLabel}</span>
+            <span class="card-link__arrow">${icons.arrowRight('icon-16')}</span>
+          </button>
+          <a
+            href="${escHtml(waHref)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="wa-handoff"
+            aria-label="Tanya petugas via WhatsApp tentang #${escHtml(item.kode_laporan)}"
+            title="WhatsApp petugas"
+          >
+            ${icons.messageCircle('icon-16')}
+          </a>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+export function bindItemCards(root, onInspect) {
+  root.querySelectorAll('[data-inspect-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.getAttribute('data-inspect-id'));
+      if (id) onInspect(id);
+    });
+  });
+
+  root.querySelectorAll('[data-copy-id]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const code = btn.getAttribute('data-copy-id');
+      try {
+        await navigator.clipboard?.writeText(`#${code}`);
+      } catch {
+        // clipboard unavailable
+      }
+      btn.setAttribute('aria-label', `ID ${code} tersalin`);
+      const iconSpan = btn.querySelector('[data-copy-icon]');
+      if (iconSpan) {
+        iconSpan.style.opacity = '1';
+        iconSpan.innerHTML = icons.check('icon-14');
+      }
+      window.setTimeout(() => {
+        btn.setAttribute('aria-label', `Salin ID ${code}`);
+        if (iconSpan) {
+          iconSpan.style.opacity = '';
+          iconSpan.innerHTML = icons.copy('icon-14');
+        }
+      }, 1600);
+    });
+  });
+}
+
+export function renderSkeletonCard(wide = false) {
+  return `
+    <div aria-hidden="true" class="skeleton-card ${wide ? 'skeleton-card--wide' : ''}">
+      <div class="skeleton rounded-lg" style="${wide ? 'aspect-ratio:4/3;min-height:280px;' : 'aspect-ratio:4/3;'}"></div>
+      <div class="flex-col gap-3">
+        <div class="flex justify-between">
+          <div class="skeleton rounded-lg" style="height:12px;width:64px;"></div>
+          <div class="skeleton rounded-lg" style="height:12px;width:80px;"></div>
+        </div>
+        <div class="skeleton rounded-lg" style="height:${wide ? '32px' : '20px'};width:${wide ? '80%' : '75%'};"></div>
+        <div class="skeleton rounded-lg" style="height:12px;width:100%;"></div>
+        <div class="skeleton rounded-lg" style="height:12px;width:66%;"></div>
+        <div class="flex gap-2">
+          <div class="skeleton rounded-full" style="height:24px;width:64px;"></div>
+          <div class="skeleton rounded-full" style="height:24px;width:48px;"></div>
+        </div>
+        <div class="flex items-center justify-between border-t pt-3">
+          <div class="skeleton rounded-full" style="height:24px;width:160px;"></div>
+          <div class="skeleton rounded-full" style="height:44px;width:44px;"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderEmptyState({ compact = false, showReset = true, showReport = true } = {}) {
+  return `
+    <div class="empty-state ${compact ? 'empty-state--compact' : ''}">
+      <p class="meta-mono uppercase-track">0 hasil</p>
+      <div class="flex-col gap-2">
+        <h2 class="font-display font-bold tracking-hero text-ink ${compact ? 'text-2xl' : 'text-3xl'}">
+          Data tidak ditemukan
+        </h2>
+        <p class="text-15 leading-6 text-muted" style="max-width:28rem;">
+          Tidak ada laporan yang cocok dengan kata kunci, lokasi, atau kategori yang dipilih.
+        </p>
+      </div>
+      ${
+        showReset || showReport
+          ? `<div class="flex flex-wrap gap-3">
+              ${showReset ? `<button type="button" data-empty-reset class="secondary-btn px-5 text-sm">Reset filter</button>` : ''}
+              ${showReport ? `<button type="button" data-empty-report class="text-link-btn">Buat laporan baru</button>` : ''}
+            </div>`
+          : ''
+      }
+    </div>
+  `;
+}
