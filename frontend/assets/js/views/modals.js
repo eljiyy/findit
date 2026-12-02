@@ -2,7 +2,7 @@
 
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
-import { resolveMediaUrl } from '../api.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 
 export function renderSuccessModal(modal) {
   if (!modal || !modal.open) return '';
@@ -22,7 +22,7 @@ export function renderSuccessModal(modal) {
         </button>
 
         <div class="success-badge-img-box">
-          <img src="${escHtml(badgeImg)}" alt="Status berhasil" class="rounded-lg" style="width:100%;height:100%;object-fit:contain;" />
+          <img src="${escHtml(badgeImg)}" alt="Status berhasil" ${IMG_FALLBACK_ATTR} class="rounded-lg" style="width:100%;height:100%;object-fit:contain;" />
         </div>
 
         <div class="mt-4 inline-flex items-center gap-1-5 rounded-lg px-3" style="border:1px solid var(--emerald-200);background-color:var(--emerald-100);color:var(--emerald-800);padding-top:4px;padding-bottom:4px;font-size:12px;font-weight:600;">

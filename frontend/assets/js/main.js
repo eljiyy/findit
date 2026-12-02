@@ -1,20 +1,28 @@
-// Application orchestrator (pure ES Modules, zero framework)
+// Application orchestrator (pure ES Modules, strict authentication-first architecture)
 
-import { api, getToken, onApiLoadingChange, setToken } from './api.js';
 import {
-  computeTabCounts,
+  api,
+  clearSessionStorage,
+  getToken,
+  onApiLoadingChange,
+  onUnauthorized,
+  setStoredUser,
+  setToken,
+} from './api.js';
+import {
   filterReportsClient,
   formatKodeLaporan,
   pageFromHash,
   store,
 } from './state.js';
+import { applyBackgroundPref } from './themeBg.js';
 import { renderTopProgressBar, updateTopProgressBar } from './ui.js';
+import { bindAccountSettings, renderAccountSettings, resetSettingsDraft } from './views/accountSettings.js';
 import { bindAdminWorkspace, renderAdminWorkspace } from './views/adminWorkspace.js';
 import { bindClaimStatusBar, renderClaimStatusBar } from './views/claimStatusBar.js';
 import { bindComponentBoard, renderComponentBoard } from './views/componentBoard.js';
 import { bindDiscoveryFeed, patchDiscoveryFeed, renderDiscoveryFeed } from './views/discoveryFeed.js';
 import { bindItemDetailDrawer, renderItemDetailDrawer, resetDrawerDraft } from './views/itemDetailDrawer.js';
-import { bindLoginPage, renderLoginPage, syncLoginRole } from './views/loginPage.js';
 import {
   bindConfirmDialog,
   bindSuccessModal,
@@ -48,18 +56,15 @@ let lastRenderedLayout = null;
 let filterTimer = null;
 let filterRequestSeq = 0;
 
-const REDIRECT_PATH = {
-  discovery: '/mahasiswa/feed',
-  daftar: '/mahasiswa/feed',
-  lapor: '/mahasiswa/lapor',
-  dashboard: '/mahasiswa/laporan-saya',
-  board: '/komponen',
-};
+function redirectToLogin() {
+  resetSettingsDraft();
+  clearSessionStorage();
+  window.location.replace('login.html');
+}
 
 function renderProgress() {
   const s = store.state;
   const active =
-    s.redirectPath !== null ||
     s.apiLoading ||
     (s.isFiltering && (s.activePage === 'discovery' || s.activePage === 'daftar'));
   updateTopProgressBar(slotProgress.firstElementChild, active);
@@ -153,34 +158,23 @@ function scheduleFilter(delayMs = 320) {
 }
 
 /* ==================== ACTION HANDLERS ==================== */
-function openLogin(role = 'mahasiswa') {
-  const s = store.state;
-  s.loginRole = role;
-  syncLoginRole(role);
-  if (s.activePage !== 'login') {
-    s.returnPage = s.activePage === 'admin' ? 'discovery' : s.activePage;
-  }
-  s.inspectId = null;
-  s.activePage = 'login';
-  store.syncHash('login');
-  window.scrollTo({ top: 0 });
-  store.emit({ all: true });
-}
-
 function handleNavigate(page) {
   const s = store.state;
-  if ((page === 'dashboard' || page === 'admin') && !s.session) {
-    openLogin(page === 'admin' ? 'admin' : 'mahasiswa');
+  if (!s.session) {
+    redirectToLogin();
     return;
   }
-  if (page === 'dashboard' && s.session?.role === 'admin') {
+  if (page === 'dashboard' && s.session.role === 'admin') {
     s.activePage = 'admin';
     store.syncHash('admin');
     store.emit({ all: true });
     return;
   }
-  if (page === 'admin' && s.session?.role !== 'admin') {
-    openLogin('admin');
+  if (page === 'admin' && s.session.role !== 'admin') {
+    store.notify('Akses ditolak: Command Desk khusus Petugas Pos Keamanan.', 'err');
+    s.activePage = 'discovery';
+    store.syncHash('discovery');
+    store.emit({ all: true });
     return;
   }
   s.activePage = page;
@@ -230,69 +224,31 @@ function resetFilters() {
   scheduleFilter(180);
 }
 
-async function handleLogin(credential, password, role) {
-  const res = await api.auth.login({ credential, password, role });
-  if (!res.ok || !res.data) {
-    return { ok: false, message: res.message };
-  }
-  const { token, user } = res.data;
-  setToken(token);
-
-  const s = store.state;
-  const target = role === 'admin' ? 'admin' : s.returnPage || 'discovery';
-  s.redirectPath = role === 'admin' ? '/admin/command-desk' : REDIRECT_PATH[target] || '/mahasiswa/feed';
-  store.emit({ pageOnly: true });
-
-  window.setTimeout(async () => {
-    s.session = user;
-    s.redirectPath = null;
-    s.activePage = target;
-    store.syncHash(target);
-    await refreshAllData();
-    store.notify(res.message, 'ok');
-  }, 1200);
-
-  return { ok: true, message: res.message };
-}
-
-async function handleRegister(input) {
-  const res = await api.auth.register(input);
-  if (!res.ok || !res.data) {
-    return { ok: false, message: res.message };
-  }
-  const { token, user } = res.data;
-  setToken(token);
-
-  const s = store.state;
-  const target = s.returnPage || 'discovery';
-  s.redirectPath = REDIRECT_PATH[target] || '/mahasiswa/feed';
-  store.emit({ pageOnly: true });
-
-  window.setTimeout(async () => {
-    s.session = user;
-    s.redirectPath = null;
-    s.activePage = target;
-    store.syncHash(target);
-    await refreshAllData();
-    store.notify(res.message, 'ok');
-  }, 1200);
-
-  return { ok: true, message: res.message };
-}
-
 function handleLogout() {
-  setToken('');
-  const s = store.state;
-  s.session = null;
-  s.claims = [];
-  s.pelapor = [];
-  s.claimsExpanded = false;
-  if (s.activePage === 'dashboard' || s.activePage === 'admin') {
-    s.activePage = 'discovery';
-    store.syncHash('discovery');
+  redirectToLogin();
+}
+
+async function handleUpdateProfile(formData) {
+  const res = await api.auth.updateProfile(formData);
+  store.notify(res.message, res.ok ? 'ok' : 'err');
+  if (res.ok && res.data?.user) {
+    store.state.session = res.data.user;
+    setStoredUser(res.data.user);
+    if (res.data.token) setToken(res.data.token);
+    await refreshAllData();
+    return true;
   }
-  refreshAllData();
-  store.notify('Anda telah keluar dari akun.', 'info');
+  return false;
+}
+
+async function handleUpdatePassword(payload) {
+  const res = await api.auth.updatePassword(payload);
+  if (res.ok) {
+    store.notify(res.message, 'ok');
+  } else {
+    store.notify(res.message, 'err');
+  }
+  return res;
 }
 
 async function handleReportSubmit(input, editingId) {
@@ -342,7 +298,7 @@ async function handleReportSubmit(input, editingId) {
 
 async function handleSubmitClaim(report, jawaban, rawFile) {
   if (!store.state.session) {
-    openLogin('mahasiswa');
+    redirectToLogin();
     return;
   }
   const fd = new FormData();
@@ -355,6 +311,7 @@ async function handleSubmitClaim(report, jawaban, rawFile) {
     store.notify(res.message, 'err');
     return;
   }
+  resetDrawerDraft(report);
   await refreshAllData();
   store.notify(`Klaim ${res.data.kode} diajukan. Tahap berikutnya: Verifikasi Bukti.`, 'ok');
 }
@@ -363,10 +320,12 @@ async function handleUpdateClaimChecklist(id, cek) {
   const res = await api.claims.updateChecklist(id, cek);
   if (!res.ok) {
     store.notify(res.message, 'err');
+    store.emit({ pageOnly: true });
     return;
   }
+  const persistedCek = res.data?.cek || cek;
   store.state.claims = store.state.claims.map((c) =>
-    c.id_klaim === id ? { ...c, cek } : c
+    c.id_klaim === id ? { ...c, cek: persistedCek } : c
   );
   store.emit({ pageOnly: true });
 }
@@ -521,12 +480,12 @@ function handleResetDemoData() {
     open: true,
     title: 'Reset Data Simulasi ke Awal?',
     description:
-      'Seluruh perubahan laporan, kategori, dan pelapor akan dikembalikan ke 14 dataset awal FindIt Polibatam.',
-    confirmLabel: 'Ya, Reset',
+      'Seluruh tabel (akun, kategori, pelapor, laporan, dan klaim) akan di-reset bersih ke dataset awal findit_polibatam.sql untuk demo presentasi.',
+    confirmLabel: 'Ya, Reset Demo',
     onConfirm: async () => {
       store.state.confirmState.open = false;
       store.emit({ modalsOnly: true });
-      const res = await api.master.resetSeed();
+      const res = await api.admin.resetDemo();
       store.notify(res.message, res.ok ? 'info' : 'err');
       if (res.ok) await refreshAllData();
     },
@@ -545,13 +504,14 @@ function renderFooter(s) {
     <footer class="no-print site-footer ${showStudentBar ? 'site-footer--inset' : ''}">
       <div class="page-container site-footer__inner">
         <p>
-          <strong class="font-display text-ink">FindIt Polibatam</strong> · Proyek PBL PRO-13 (FR-01 – FR-07) · Politeknik Negeri Batam
+          <strong class="font-display text-ink">FindIt Polibatam</strong> · Yusuf Fauzi | Fitra Luqmanul Safa · Politeknik Negeri Batam
         </p>
-        ${
-          !s.session
-            ? `<button type="button" data-footer-admin-login class="text-link-btn text-xs">Masuk Pos Keamanan</button>`
-            : ''
-        }
+        <div class="flex flex-wrap items-center gap-4">
+          <button type="button" data-footer-board class="footer-subtle-link">Component Board</button>
+          <p class="meta-mono">
+            Masuk sebagai <span class="text-ink">${s.session?.role === 'admin' ? 'Petugas Pos Keamanan' : `Mahasiswa (${s.session?.nim || '-'})`}</span>
+          </p>
+        </div>
       </div>
     </footer>
   `;
@@ -603,6 +563,7 @@ const adminHandlers = {
     store.emit({ drawerOnly: true });
   },
   onOpenFeed: () => handleNavigate('discovery'),
+  onOpenSettings: () => handleNavigate('settings'),
   onLogout: handleLogout,
   onNotify: (msg, type) => store.notify(msg, type),
   onOpenNewReport: () => openComposer(null),
@@ -620,17 +581,6 @@ const adminHandlers = {
 };
 
 function renderPageSlot(s, changed) {
-  if (s.activePage === 'login') {
-    lastRenderedLayout = 'login';
-    slotPage.innerHTML = renderLoginPage(s);
-    bindLoginPage(slotPage, s, {
-      onLogin: handleLogin,
-      onRegister: handleRegister,
-      onBack: () => handleNavigate('discovery'),
-    });
-    return;
-  }
-
   if (s.activePage === 'admin' && s.session?.role === 'admin') {
     lastRenderedLayout = 'admin';
     slotPage.innerHTML = renderAdminWorkspace(s);
@@ -652,7 +602,6 @@ function renderPageSlot(s, changed) {
           s.claimsExpanded = true;
           store.emit({ claimsBarOnly: true });
         },
-        onOpenLogin: openLogin,
         onLogout: handleLogout,
         onOpenReport: () => openComposer(null),
       });
@@ -689,6 +638,9 @@ function renderPageSlot(s, changed) {
   } else if (s.activePage === 'dashboard' && s.session) {
     lastRenderedLayout = 'dashboard';
     mainHtml = renderStudentDashboard(s);
+  } else if (s.activePage === 'settings' && s.session) {
+    lastRenderedLayout = 'settings';
+    mainHtml = renderAccountSettings(s);
   } else {
     lastRenderedLayout = 'discovery';
     mainHtml = renderDiscoveryFeed(s);
@@ -715,7 +667,6 @@ function renderPageSlot(s, changed) {
         store.emit({ claimsBarOnly: true });
       }
     },
-    onOpenLogin: openLogin,
     onLogout: handleLogout,
     onOpenReport: () => {
       if (s.activePage !== 'lapor' || s.editingReport) openComposer(null);
@@ -728,7 +679,7 @@ function renderPageSlot(s, changed) {
       onTipeChange: (t) => (s.composerTipe = t),
       onCancel: leaveComposer,
       onSubmit: handleReportSubmit,
-      onRequireLogin: () => openLogin('mahasiswa'),
+      onRequireLogin: redirectToLogin,
     });
   } else if (s.activePage === 'board') {
     bindComponentBoard(mainEl, s, {
@@ -741,14 +692,22 @@ function renderPageSlot(s, changed) {
       onOpenNewReport: () => openComposer(null),
       onInspectReport: discoveryHandlers.onInspect,
       onEditReport: (r) => openComposer(r),
+      onNotify: (msg, type) => store.notify(msg, type),
+    });
+  } else if (s.activePage === 'settings' && s.session) {
+    bindAccountSettings(mainEl, s, {
+      onBack: () => handleNavigate(s.session?.role === 'admin' ? 'admin' : 'discovery'),
+      onUpdateProfile: handleUpdateProfile,
+      onUpdatePassword: handleUpdatePassword,
+      onNotify: (msg, type) => store.notify(msg, type),
     });
   } else {
     bindDiscoveryFeed(mainEl, s, discoveryHandlers);
   }
 
-  const footerBtn = slotPage.querySelector('[data-footer-admin-login]');
-  if (footerBtn) {
-    footerBtn.addEventListener('click', () => openLogin('admin'));
+  const footerBoardBtn = slotPage.querySelector('[data-footer-board]');
+  if (footerBoardBtn) {
+    footerBoardBtn.addEventListener('click', () => discoveryHandlers.onOpenBoard());
   }
 
   const barSlot = slotPage.querySelector('#slot-claim-bar');
@@ -776,7 +735,7 @@ function renderDrawerSlot(s) {
     onUpdateVerifikasi: handleUpdateVerifikasi,
     onSubmitClaim: handleSubmitClaim,
     onClaimAction: handleDrawerClaimAction,
-    onRequireLogin: () => openLogin('mahasiswa'),
+    onRequireLogin: redirectToLogin,
     onNotify: (msg, type) => store.notify(msg, type),
   });
 }
@@ -834,6 +793,10 @@ onApiLoadingChange((active) => {
   renderProgress();
 });
 
+onUnauthorized(() => {
+  redirectToLogin();
+});
+
 window.addEventListener('hashchange', () => {
   const target = pageFromHash(window.location.hash);
   if (target !== store.state.activePage) {
@@ -841,41 +804,40 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-/* ==================== BOOTSTRAP ==================== */
+/* ==================== BOOTSTRAP (STRICT AUTH VERIFICATION) ==================== */
 async function bootstrap() {
-  const initialPage = pageFromHash(window.location.hash);
+  applyBackgroundPref();
+
   const token = getToken();
-  if (token) {
-    const meRes = await api.auth.me();
-    if (meRes.ok && meRes.data?.user) {
-      store.state.session = meRes.data.user;
-    } else {
-      setToken('');
-    }
+  if (!token) {
+    redirectToLogin();
+    return;
   }
 
-  // Resolve protected routes cleanly
+  const meRes = await api.auth.me({ silentUnauthorized: true });
+  if (!meRes.ok || meRes.status === 401 || meRes.status === 403 || !meRes.data?.user) {
+    redirectToLogin();
+    return;
+  }
+
+  const user = meRes.data.user;
+  store.state.session = user;
+  setStoredUser(user);
+
+  const initialPage = pageFromHash(window.location.hash);
   if (initialPage === 'admin') {
-    if (store.state.session?.role === 'admin') {
-      store.state.activePage = 'admin';
-    } else {
-      store.state.activePage = 'login';
-      store.state.loginRole = 'admin';
-      syncLoginRole('admin');
-    }
+    store.state.activePage = user.role === 'admin' ? 'admin' : 'discovery';
   } else if (initialPage === 'dashboard') {
-    if (store.state.session?.role === 'admin') {
-      store.state.activePage = 'admin';
-    } else if (store.state.session) {
-      store.state.activePage = 'dashboard';
-    } else {
-      store.state.activePage = 'login';
-      store.state.loginRole = 'mahasiswa';
-      syncLoginRole('mahasiswa');
-    }
+    store.state.activePage = user.role === 'admin' ? 'admin' : 'dashboard';
+  } else if (!window.location.hash && user.role === 'admin') {
+    store.state.activePage = 'admin';
   } else {
     store.state.activePage = initialPage;
   }
+  store.syncHash(store.state.activePage);
+
+  // Reveal UI only after server-side session check succeeds (zero unauthenticated flash)
+  document.documentElement.classList.remove('auth-verifying');
 
   store.state.isFiltering = true;
   store.emit({ all: true });
@@ -885,7 +847,7 @@ async function bootstrap() {
   window.setTimeout(() => {
     store.state.isFiltering = false;
     store.emit({ feedOnly: true });
-  }, 420);
+  }, 320);
 }
 
 bootstrap();

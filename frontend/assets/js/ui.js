@@ -2,7 +2,7 @@
 
 import { icons } from './icons.js';
 import { escHtml } from './printDocs.js';
-import { resolveMediaUrl } from './api.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from './api.js';
 import { ADMIN_WA_NUMBER, formatRelativeTimeID } from './state.js';
 
 /* ==================== TOP PROGRESS BAR ==================== */
@@ -126,22 +126,30 @@ export function renderDropZone({ id, label, hint, accept, value, error = '' }) {
   const errorId = `${id}-error`;
   if (value) {
     const thumb = value.previewUrl
-      ? `<img src="${escHtml(resolveMediaUrl(value.previewUrl))}" alt="" style="width:100%;height:100%;object-fit:cover;" />`
-      : icons.fileText('icon-20 text-ink');
+      ? `<div class="dropzone-preview-media">
+          <img src="${escHtml(resolveMediaUrl(value.previewUrl))}" alt="" ${IMG_FALLBACK_ATTR} />
+          <label for="${escHtml(id)}-replace" class="dropzone-replace-btn">
+            ${icons.camera('icon-12')}
+            <span>Ganti Foto</span>
+            <input id="${escHtml(id)}-replace" type="file" accept="${escHtml(accept)}" class="sr-only" data-dz-replace="${escHtml(id)}" />
+          </label>
+        </div>`
+      : '';
     return `
-      <div class="flex-col gap-3" data-dropzone="${escHtml(id)}">
+      <div class="flex-col gap-2" data-dropzone="${escHtml(id)}">
         <span class="text-sm font-semibold text-ink">${escHtml(label)}</span>
         <div class="dropzone-preview-box">
-          <div class="flex items-center justify-center overflow-hidden rounded-lg bg-hairline shrink-0" style="width:56px;height:56px;">
-            ${thumb}
+          ${thumb}
+          <div class="dropzone-preview-row">
+            ${!value.previewUrl ? `<div class="flex items-center justify-center rounded-lg bg-hairline shrink-0" style="width:40px;height:40px;">${icons.fileText('icon-20 text-ink')}</div>` : ''}
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-semibold text-ink">${escHtml(value.name)}</p>
+              <p class="meta-mono">${value.size ? formatBytes(value.size) : 'Gambar siap'}</p>
+            </div>
+            <button type="button" class="icon-btn icon-btn-hairline" data-dz-clear="${escHtml(id)}" aria-label="Hapus file ${escHtml(value.name)}">
+              ${icons.x('icon-16')}
+            </button>
           </div>
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-ink">${escHtml(value.name)}</p>
-            <p class="meta-mono">${value.size ? formatBytes(value.size) : 'Gambar siap'}</p>
-          </div>
-          <button type="button" class="icon-btn icon-btn-hairline" data-dz-clear="${escHtml(id)}" aria-label="Hapus file ${escHtml(value.name)}">
-            ${icons.x('icon-16')}
-          </button>
         </div>
         ${error ? `<p id="${escHtml(errorId)}" role="alert" class="field-error">${icons.alertCircle('icon-16')}<span>${escHtml(error)}</span></p>` : ''}
       </div>
@@ -173,10 +181,19 @@ export function bindDropZone(container, id, { onSelect, onClear }) {
   const label = container.querySelector(`[data-dz-label="${id}"]`);
   const promptEl = container.querySelector(`[data-dz-prompt="${id}"]`);
   const input = container.querySelector(`[data-dz-input="${id}"]`);
+  const replaceInput = container.querySelector(`[data-dz-replace="${id}"]`);
   const clearBtn = container.querySelector(`[data-dz-clear="${id}"]`);
 
   if (clearBtn) {
     clearBtn.addEventListener('click', () => onClear());
+  }
+
+  if (replaceInput) {
+    replaceInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) onSelect(file);
+      e.target.value = '';
+    });
   }
 
   if (label && input) {
@@ -248,6 +265,7 @@ export function renderSearchField(id, value) {
 }
 
 export function renderLocationChips(value, scope = 'feed') {
+  const isPanel = scope === 'feed-desktop' || scope === 'feed-drawer';
   const chips = LOCATION_CHIPS.map((chip) => {
     const active = value === chip.key;
     return `
@@ -256,17 +274,18 @@ export function renderLocationChips(value, scope = 'feed') {
         aria-pressed="${active ? 'true' : 'false'}"
         data-loc-chip="${chip.key}"
         data-scope="${scope}"
-        class="location-chip filter-chip ${active ? 'is-active' : ''}"
+        class="location-chip filter-chip ${isPanel ? 'filter-chip--grid' : ''} ${active ? 'is-active' : ''}"
       >
-        ${active ? icons.check('icon-14') : ''}
-        <span>${chip.label}</span>
+        ${active ? icons.check('icon-12') : ''}
+        <span class="truncate">${chip.label}</span>
       </button>
     `;
   }).join('');
-  return `<div role="group" aria-label="Lokasi kampus" class="chip-group">${chips}</div>`;
+  return `<div role="group" aria-label="Lokasi kampus" class="${isPanel ? 'chip-grid-2' : 'chip-group'}">${chips}</div>`;
 }
 
 export function renderCategoryToggles(groups, scope = 'feed') {
+  const isPanel = scope === 'feed-desktop' || scope === 'feed-drawer';
   const btns = CATEGORY_GROUPS.map((g) => {
     const active = groups.includes(g.key);
     return `
@@ -275,14 +294,14 @@ export function renderCategoryToggles(groups, scope = 'feed') {
         aria-pressed="${active ? 'true' : 'false'}"
         data-cat-chip="${g.key}"
         data-scope="${scope}"
-        class="category-toggle filter-chip ${active ? 'is-active' : ''}"
+        class="category-toggle filter-chip ${isPanel ? 'filter-chip--grid' : ''} ${active ? 'is-active' : ''}"
       >
-        ${active ? icons.check('icon-14') : ''}
-        <span>${g.label}</span>
+        ${active ? icons.check('icon-12') : ''}
+        <span class="truncate">${g.label}</span>
       </button>
     `;
   }).join('');
-  return `<div role="group" aria-label="Kategori barang" class="chip-group">${btns}</div>`;
+  return `<div role="group" aria-label="Kategori barang" class="${isPanel ? 'chip-grid-2' : 'chip-group'}">${btns}</div>`;
 }
 
 export function renderFilterBar({ idPrefix = 'feed', location, groups, query, hasFilter }) {
@@ -303,70 +322,68 @@ export function renderFilterBar({ idPrefix = 'feed', location, groups, query, ha
 }
 
 /* ==================== ITEM CARD & FEED STATES ==================== */
-export function renderItemCard(item, wide = false) {
-  const triggerLabel = item.tipe === 'Ditemukan' ? 'Detail & Ajukan Klaim' : 'Detail & Info Temuan';
+export function renderItemCard(item) {
   const waHref = `https://wa.me/${ADMIN_WA_NUMBER}?text=${encodeURIComponent(
     `Halo Petugas FindIt, saya ingin menanyakan laporan #${item.kode_laporan} "${item.nama_barang}" di ${item.lokasi}.`
   )}`;
   const fotoUrl = resolveMediaUrl(item.foto);
 
   return `
-    <article class="item-card ${wide ? 'item-card--wide' : ''}" data-item-id="${item.id_laporan}">
+    <article class="item-card" data-item-id="${item.id_laporan}">
       <div class="item-card__media">
-        <img src="${escHtml(fotoUrl)}" alt="" loading="lazy" class="item-card__img" />
+        <img src="${escHtml(fotoUrl)}" alt="${escHtml(item.nama_barang)}" loading="lazy" ${IMG_FALLBACK_ATTR} class="item-card__img" />
       </div>
-      <div class="item-card__body">
-        <div class="item-card__meta-row">
-          <button
-            type="button"
-            class="font-mono-id item-card__copy-id"
-            data-copy-id="${escHtml(item.kode_laporan)}"
-            aria-label="Salin ID ${escHtml(item.kode_laporan)}"
-          >
-            <span>#${escHtml(item.kode_laporan)}</span>
-            <span class="item-card__copy-icon" data-copy-icon>${icons.copy('icon-14')}</span>
-          </button>
-          <time datetime="${escHtml(item.dibuat)}" class="meta-mono">
-            ${escHtml(formatRelativeTimeID(item.dibuat, item.tanggal))}
-          </time>
-        </div>
 
-        <h3 class="item-card__title">${escHtml(item.nama_barang)}</h3>
+      <div class="item-card__meta-row">
+        <button
+          type="button"
+          class="font-mono-id item-card__copy-id"
+          data-copy-id="${escHtml(item.kode_laporan)}"
+          aria-label="Salin ID ${escHtml(item.kode_laporan)}"
+        >
+          <span>#${escHtml(item.kode_laporan)}</span>
+          <span class="item-card__copy-icon" data-copy-icon>${icons.copy('icon-12')}</span>
+        </button>
+        <time datetime="${escHtml(item.dibuat)}" class="meta-mono">
+          ${escHtml(formatRelativeTimeID(item.dibuat, item.tanggal))}
+        </time>
+      </div>
 
-        <span class="location-tag font-mono-id">
-          ${icons.mapPin('icon-14')}
-          <span class="truncate">${escHtml(item.lokasi)}</span>
-        </span>
+      <h3 class="item-card__title">${escHtml(item.nama_barang)}</h3>
 
-        <p class="item-card__desc">${escHtml(item.ciri)}</p>
+      <p class="item-card__loc" title="${escHtml(item.lokasi)}">
+        ${icons.mapPin('icon-12')}
+        <span class="truncate">${escHtml(item.lokasi)}</span>
+      </p>
 
-        <div class="item-card__badges">
-          ${renderTipeBadge(item.tipe)}
-          ${renderCaseStatusBadge(item.status)}
-          ${item.verifikasi !== 'Valid' ? renderVerifBadge(item.verifikasi) : ''}
-        </div>
+      <p class="item-card__desc">${escHtml(item.ciri)}</p>
 
-        <div class="item-card__footer">
-          <button
-            type="button"
-            class="card-link"
-            data-inspect-id="${item.id_laporan}"
-            aria-label="${escHtml(triggerLabel)}: ${escHtml(item.nama_barang)}"
-          >
-            <span>${triggerLabel}</span>
-            <span class="card-link__arrow">${icons.arrowRight('icon-16')}</span>
-          </button>
-          <a
-            href="${escHtml(waHref)}"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="wa-handoff"
-            aria-label="Tanya petugas via WhatsApp tentang #${escHtml(item.kode_laporan)}"
-            title="WhatsApp petugas"
-          >
-            ${icons.messageCircle('icon-16')}
-          </a>
-        </div>
+      <div class="item-card__badges">
+        ${renderTipeBadge(item.tipe)}
+        ${renderCaseStatusBadge(item.status)}
+        ${item.verifikasi !== 'Valid' ? renderVerifBadge(item.verifikasi) : ''}
+      </div>
+
+      <div class="item-card__footer">
+        <button
+          type="button"
+          class="card-link"
+          data-inspect-id="${item.id_laporan}"
+          aria-label="Detail & Info: ${escHtml(item.nama_barang)}"
+        >
+          <span>Detail &amp; Info</span>
+          <span class="card-link__arrow">${icons.arrowRight('icon-14')}</span>
+        </button>
+        <a
+          href="${escHtml(waHref)}"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="wa-handoff"
+          aria-label="Tanya petugas via WhatsApp tentang #${escHtml(item.kode_laporan)}"
+          title="WhatsApp petugas"
+        >
+          ${icons.messageCircle('icon-14')}
+        </a>
       </div>
     </article>
   `;
@@ -406,49 +423,54 @@ export function bindItemCards(root, onInspect) {
   });
 }
 
-export function renderSkeletonCard(wide = false) {
+export function renderSkeletonCard() {
   return `
-    <div aria-hidden="true" class="skeleton-card ${wide ? 'skeleton-card--wide' : ''}">
-      <div class="skeleton rounded-lg" style="${wide ? 'aspect-ratio:4/3;min-height:280px;' : 'aspect-ratio:4/3;'}"></div>
-      <div class="flex-col gap-3">
-        <div class="flex justify-between">
-          <div class="skeleton rounded-lg" style="height:12px;width:64px;"></div>
-          <div class="skeleton rounded-lg" style="height:12px;width:80px;"></div>
-        </div>
-        <div class="skeleton rounded-lg" style="height:${wide ? '32px' : '20px'};width:${wide ? '80%' : '75%'};"></div>
-        <div class="skeleton rounded-lg" style="height:12px;width:100%;"></div>
-        <div class="skeleton rounded-lg" style="height:12px;width:66%;"></div>
-        <div class="flex gap-2">
-          <div class="skeleton rounded-full" style="height:24px;width:64px;"></div>
-          <div class="skeleton rounded-full" style="height:24px;width:48px;"></div>
-        </div>
-        <div class="flex items-center justify-between border-t pt-3">
-          <div class="skeleton rounded-full" style="height:24px;width:160px;"></div>
-          <div class="skeleton rounded-full" style="height:44px;width:44px;"></div>
-        </div>
+    <div aria-hidden="true" class="skeleton-card">
+      <div class="skeleton rounded-lg" style="width:100%;height:150px;"></div>
+      <div class="flex items-center justify-between">
+        <div class="skeleton rounded-lg" style="height:11px;width:58px;"></div>
+        <div class="skeleton rounded-lg" style="height:11px;width:68px;"></div>
+      </div>
+      <div class="flex-col gap-1">
+        <div class="skeleton rounded-lg" style="height:16px;width:85%;"></div>
+        <div class="skeleton rounded-lg" style="height:16px;width:55%;"></div>
+      </div>
+      <div class="skeleton rounded-lg" style="height:11px;width:65%;align-self:center;"></div>
+      <div class="flex-col gap-1">
+        <div class="skeleton rounded-lg" style="height:11px;width:100%;"></div>
+        <div class="skeleton rounded-lg" style="height:11px;width:72%;"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="skeleton rounded-full" style="height:22px;width:56px;"></div>
+        <div class="skeleton rounded-full" style="height:22px;width:48px;"></div>
+      </div>
+      <div class="flex items-center justify-between border-t pt-2">
+        <div class="skeleton rounded-full" style="height:16px;width:96px;"></div>
+        <div class="skeleton rounded-full" style="height:30px;width:30px;"></div>
       </div>
     </div>
   `;
 }
 
-export function renderEmptyState({ compact = false, showReset = true, showReport = true } = {}) {
+export function renderEmptyState({ compact = false, showReset = true } = {}) {
+  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
   return `
     <div class="empty-state ${compact ? 'empty-state--compact' : ''}">
-      <p class="meta-mono uppercase-track">0 hasil</p>
-      <div class="flex-col gap-2">
-        <h2 class="font-display font-bold tracking-hero text-ink ${compact ? 'text-2xl' : 'text-3xl'}">
-          Data tidak ditemukan
+      <div class="empty-state__frame">
+        <img src="${escHtml(emptyImg)}" alt="Tidak ada laporan cocok" ${IMG_FALLBACK_ATTR} />
+      </div>
+      <div class="flex-col items-center gap-1">
+        <p class="meta-mono uppercase-track">0 hasil</p>
+        <h2 class="font-display font-bold tracking-editorial text-ink ${compact ? 'text-lg' : 'text-xl'}">
+          Belum ada laporan yang cocok
         </h2>
-        <p class="text-15 leading-6 text-muted" style="max-width:28rem;">
-          Tidak ada laporan yang cocok dengan kata kunci, lokasi, atau kategori yang dipilih.
+        <p class="text-sm leading-6 text-muted" style="max-width:24rem;">
+          Coba ubah kata kunci atau bersihkan pilihan lokasi dan kategori.
         </p>
       </div>
       ${
-        showReset || showReport
-          ? `<div class="flex flex-wrap gap-3">
-              ${showReset ? `<button type="button" data-empty-reset class="secondary-btn px-5 text-sm">Reset filter</button>` : ''}
-              ${showReport ? `<button type="button" data-empty-report class="text-link-btn">Buat laporan baru</button>` : ''}
-            </div>`
+        showReset
+          ? `<button type="button" data-empty-reset class="secondary-btn px-5 text-sm">Reset Filter</button>`
           : ''
       }
     </div>

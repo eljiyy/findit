@@ -1,19 +1,10 @@
 import pool from '../config/db.js';
+import { parseJsonArraySafe, parseJsonSafe, toSafeISOString } from '../utils/dataParsers.js';
 
 const CEK_KOSONG = { ktm: false, foto: false, waktu: false, saksi: false };
 
 export function formatKodeKlaim(id) {
   return `CLM-${String(id).padStart(3, '0')}`;
-}
-
-function parseJsonSafe(val, fallback) {
-  if (val === null || val === undefined) return fallback;
-  if (typeof val === 'object') return val;
-  try {
-    return JSON.parse(val);
-  } catch {
-    return fallback;
-  }
 }
 
 export function estimateMatchScore(jawaban, hasLampiran) {
@@ -33,10 +24,10 @@ function mapClaimRow(row) {
     nim: row.nim,
     nama: row.nama,
     kontak: row.kontak || '',
-    jawaban: parseJsonSafe(row.jawaban, []),
+    jawaban: parseJsonArraySafe(row.jawaban, []),
     lampiran: row.lampiran || undefined,
     lampiran_url: row.lampiran_url || undefined,
-    diajukan: row.diajukan ? new Date(row.diajukan).toISOString() : new Date().toISOString(),
+    diajukan: toSafeISOString(row.diajukan, new Date().toISOString()),
     status: row.status || 'Menunggu',
     skor: Number(row.skor ?? 50),
     cek: {
@@ -46,7 +37,7 @@ function mapClaimRow(row) {
       saksi: Boolean(parsedCek?.saksi),
     },
     catatan: row.catatan || undefined,
-    diputuskan: row.diputuskan ? new Date(row.diputuskan).toISOString() : undefined,
+    diputuskan: toSafeISOString(row.diputuskan, undefined),
   };
 }
 
@@ -73,7 +64,7 @@ export async function createClaim(req, res, next) {
     }
 
     const [repRows] = await conn.query(
-      `SELECT l.id_laporan, p.nim AS pelapor_nim
+      `SELECT l.id_laporan, l.status, p.nim AS pelapor_nim
        FROM laporan_barang l
        JOIN pelapor p ON p.id_pelapor = l.id_pelapor
        WHERE l.id_laporan = ? LIMIT 1`,
@@ -81,6 +72,23 @@ export async function createClaim(req, res, next) {
     );
     if (repRows.length === 0) {
       return res.status(404).json({ ok: false, message: 'Laporan barang tidak ditemukan.' });
+    }
+    if (req.user.role !== 'admin' && repRows[0].pelapor_nim === req.user.nim) {
+      return res.status(400).json({ ok: false, message: 'Anda tidak dapat mengajukan klaim pada laporan Anda sendiri.' });
+    }
+    if (repRows[0].status === 'Dikembalikan' || repRows[0].status === 'Ditutup') {
+      return res.status(400).json({ ok: false, message: 'Laporan ini sudah selesai dan tidak menerima klaim baru.' });
+    }
+
+    const [dupPending] = await conn.query(
+      "SELECT id_klaim, kode FROM klaim_barang WHERE id_laporan = ? AND nim = ? AND status = 'Menunggu' LIMIT 1",
+      [id_laporan, req.user.nim]
+    );
+    if (dupPending.length > 0) {
+      return res.status(409).json({
+        ok: false,
+        message: `Anda sudah memiliki klaim aktif (${dupPending[0].kode}) yang menunggu verifikasi untuk barang ini.`,
+      });
     }
 
     const rawJawaban = parseJsonSafe(req.body.jawaban, []);

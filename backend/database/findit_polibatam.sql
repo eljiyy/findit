@@ -28,6 +28,7 @@ CREATE TABLE `accounts` (
   `nama` VARCHAR(120) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `nohp` VARCHAR(30) NOT NULL DEFAULT '',
+  `avatar_url` VARCHAR(255) NULL DEFAULT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `role` ENUM('mahasiswa', 'admin') NOT NULL DEFAULT 'mahasiswa',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -125,7 +126,7 @@ INSERT INTO `accounts` (`id`, `nim`, `nama`, `email`, `nohp`, `password_hash`, `
   (1, '197901012008011001', 'Petugas Keamanan Polibatam', 'security@polibatam.ac.id', '081572877012', '$2a$10$KI.Ru1UxiO0KdBVXrItbbubLt8M/OHKntBd73OVhGj.lalpIoaFIe', 'admin'),
   (2, '3312501011', 'Rizky Pratama', 'rizky.pratama@students.polibatam.ac.id', '081234560011', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa'),
   (3, '3312501024', 'Nadia Putri', 'nadia.putri@students.polibatam.ac.id', '081377889900', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa'),
-  (4, '33126057', 'Yusuf Ramadhan', 'yusuf.ramadhan@students.polibatam.ac.id', '081277665544', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa');
+  (4, '33126057', 'Yusuf Fauzi', 'yusuf.fauzi@students.polibatam.ac.id', '081277665544', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa');
 
 INSERT INTO `kategori_barang` (`id_kategori`, `nama_kategori`, `clay_key`) VALUES
   (1, 'Elektronik', 'electronics'),
@@ -133,15 +134,16 @@ INSERT INTO `kategori_barang` (`id_kategori`, `nama_kategori`, `clay_key`) VALUE
   (3, 'Dompet & Aksesori', 'wallet'),
   (4, 'Kendaraan & Kunci', 'keys'),
   (5, 'Botol & Tumbler', 'tumbler'),
-  (6, 'Tas & Perlengkapan', 'backpack');
+  (6, 'Tas & Perlengkapan', 'backpack'),
+  (7, 'Lainnya', 'other');
 
 INSERT INTO `pelapor` (`id_pelapor`, `nama`, `nim`, `kontak`) VALUES
-  (1, 'Rizky Pratama', '3312501011', '081234560011'),
-  (2, 'Nadia Putri', '3312501024', 'nadia.putri@students.polibatam.ac.id'),
-  (3, 'Petugas Keamanan Kampus', '0000000001', '081572877012'),
+  (1, 'Fitra Luqmanul Safa', '3312601056', '081234560011'),
+  (2, 'Hanifah', '3312501024', 'hanifah@students.polibatam.ac.id'),
+  (3, 'Pamdal', '0000000001', '081572877012'),
   (4, 'Bagas Mahendra', '4312501008', '082170094412'),
   (5, 'Siti Aulia', '3312501049', '085264118820'),
-  (6, 'Yusuf Ramadhan', '33126057', '081277665544');
+  (6, 'Yusuf Fauzi', '3312601057', '081276578139');
 
 INSERT INTO `laporan_barang`
   (`id_laporan`, `id_kategori`, `id_pelapor`, `tipe`, `nama_barang`, `tanggal`, `gedung`, `lokasi`, `ciri`, `status`, `verifikasi`, `catatan_admin`, `kontak`, `foto`, `dibuat`, `bukti_pertanyaan`)
@@ -164,8 +166,8 @@ VALUES
 INSERT INTO `klaim_barang`
   (`id_klaim`, `kode`, `id_laporan`, `nim`, `nama`, `kontak`, `jawaban`, `lampiran`, `lampiran_url`, `diajukan`, `status`, `skor`, `cek`, `catatan`, `diputuskan`)
 VALUES
-  (1, 'CLM-001', 3, '33126057', 'Yusuf Ramadhan', '081277665544', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Ada inisial \\"YR\\" kecil di bawah alas botol."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Kamis sore sekitar 15.30 di Perpustakaan TA lantai 2, meja dekat rak referensi."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Berisi teh melati, ada penyok di sisi kanan bawah karena pernah jatuh."}]', 'foto-tumbler-lama.jpg', '/images/tumbler.jpg', DATE_SUB(NOW(), INTERVAL 40 MINUTE), 'Menunggu', 91, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
-  (2, 'CLM-002', 6, '33126057', 'Yusuf Ramadhan', '081277665544', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Earbud kiri sedikit retak di bagian tangkai."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Setelah kelas jam 10 di ruang 304 Gedung TA."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Nama perangkat Bluetooth-nya \\"Yusuf Buds\\"."}]', NULL, NULL, DATE_SUB(NOW(), INTERVAL 180 MINUTE), 'Menunggu', 64, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
+  (1, 'CLM-001', 3, '33126057', 'Yusuf Fauzi', '081277665544', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Ada inisial \\"YF\\" kecil di bawah alas botol."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Kamis sore sekitar 15.30 di Perpustakaan TA lantai 2, meja dekat rak referensi."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Berisi teh melati, ada penyok di sisi kanan bawah karena pernah jatuh."}]', 'foto-tumbler-lama.jpg', '/images/tumbler.jpg', DATE_SUB(NOW(), INTERVAL 40 MINUTE), 'Menunggu', 91, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
+  (2, 'CLM-002', 6, '33126057', 'Yusuf Fauzi', '081277665544', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Earbud kiri sedikit retak di bagian tangkai."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Setelah kelas jam 10 di ruang 304 Gedung TA."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Nama perangkat Bluetooth-nya \\"Yusuf Buds\\"."}]', NULL, NULL, DATE_SUB(NOW(), INTERVAL 180 MINUTE), 'Menunggu', 64, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
   (3, 'CLM-003', 7, '3312501011', 'Rizky Pratama', '081234560011', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Ada gantungan kunci bentuk roda gigi di resleting depan."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Selesai praktikum robotika Selasa siang di Lab Robotika lantai 2."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Di saku depan ada multimeter kecil dan buku catatan sampul hijau."}]', 'foto-tas-kampus.jpg', '/images/backpack.jpg', DATE_SUB(NOW(), INTERVAL 300 MINUTE), 'Menunggu', 78, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
   (4, 'CLM-004', 13, '3312501024', 'Nadia Putri', 'nadia.putri@students.polibatam.ac.id', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Gagangnya agak lengket."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Pagi tadi di parkiran motor."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Payung warna hitam."}]', NULL, NULL, DATE_SUB(NOW(), INTERVAL 65 MINUTE), 'Menunggu', 55, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL),
   (5, 'CLM-005', 10, '3312501049', 'Siti Aulia', '085264118820', '[{"pertanyaan":"Ciri khusus apa yang tidak terlihat di foto?","jawaban":"Label nomor 18 ditulis dengan spidol hitam di stiker kuning."},{"pertanyaan":"Kapan dan di mana terakhir Anda memilikinya?","jawaban":"Rabu pagi di koridor workshop Gedung Techno setelah praktik."},{"pertanyaan":"Detail apa yang hanya diketahui pemilik?","jawaban":"Isi loker 18: jas lab biru dan helm safety putih."}]', 'foto-kunci-loker.jpg', '/images/kunci-motor.png', DATE_SUB(NOW(), INTERVAL 1200 MINUTE), 'Menunggu', 86, '{"ktm":false,"foto":false,"waktu":false,"saksi":false}', NULL, NULL);

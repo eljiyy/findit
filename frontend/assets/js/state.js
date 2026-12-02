@@ -14,16 +14,48 @@ export function todayISO(offsetDays = 0) {
   return `${y}-${m}-${day}`;
 }
 
+export function parseTimestampSafe(value) {
+  if (!value) return NaN;
+  if (value instanceof Date) return value.getTime();
+  const raw = String(value).trim();
+  if (!raw || raw.startsWith('0000-00-00')) return NaN;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+    ? raw.replace(' ', 'T')
+    : raw;
+  return Date.parse(normalized);
+}
+
 export function formatTanggalID(iso) {
   if (!iso) return '-';
-  const clean = String(iso).slice(0, 10);
+  const raw = String(iso).trim();
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  const clean = match ? match[1] : raw.slice(0, 10);
   const d = new Date(`${clean}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
+  if (Number.isNaN(d.getTime())) return '-';
   return d.toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
+}
+
+export function formatDateTimeShortID(isoTimestamp, fallbackDate = '') {
+  const ts = parseTimestampSafe(isoTimestamp);
+  if (!Number.isNaN(ts)) {
+    const d = new Date(ts);
+    const datePart = d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    const timePart = d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    return `${datePart}, ${timePart}`;
+  }
+  return fallbackDate ? formatTanggalID(fallbackDate) : '-';
 }
 
 export function formatKodeLaporan(id) {
@@ -35,7 +67,7 @@ export function formatKodeKlaim(id) {
 }
 
 export function formatRelativeTimeID(isoTimestamp, fallbackDate) {
-  const ts = isoTimestamp ? Date.parse(isoTimestamp) : NaN;
+  const ts = parseTimestampSafe(isoTimestamp);
   if (!Number.isNaN(ts)) {
     const diffMs = Math.max(0, Date.now() - ts);
     const diffMins = Math.floor(diffMs / 60000);
@@ -157,8 +189,8 @@ export const PAGE_HASH = {
   daftar: '#/feed',
   lapor: '#/lapor',
   dashboard: '#/laporan-saya',
+  settings: '#/pengaturan',
   admin: '#/admin',
-  login: '#/login',
   board: '#/komponen',
 };
 
@@ -166,8 +198,8 @@ export function pageFromHash(hash) {
   const clean = String(hash || '').split('?')[0].toLowerCase();
   if (clean === '#/lapor') return 'lapor';
   if (clean === '#/laporan-saya') return 'dashboard';
+  if (clean === '#/pengaturan') return 'settings';
   if (clean === '#/admin') return 'admin';
-  if (clean === '#/login') return 'login';
   if (clean === '#/komponen') return 'board';
   return 'discovery';
 }
@@ -189,8 +221,6 @@ export const store = {
     isFiltering: true,
     apiLoading: false,
     inspectId: null,
-    loginRole: 'mahasiswa',
-    redirectPath: null,
     claimsExpanded: false,
     editingReport: null,
     composerTipe: 'Hilang',

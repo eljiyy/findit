@@ -2,8 +2,8 @@
 
 import { icons } from '../icons.js';
 import { escHtml, printHandover, printRekap } from '../printDocs.js';
-import { resolveMediaUrl } from '../api.js';
-import { computeRekapLocal, formatRelativeTimeID, formatTanggalID } from '../state.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
+import { computeRekapLocal, formatRelativeTimeID, formatTanggalID, parseTimestampSafe } from '../state.js';
 import { renderCaseStatusBadge, renderScoreBadge, renderTipeBadge } from '../ui.js';
 import { bindEmbeddedAdminTab, renderEmbeddedAdminTab } from './studentDashboard.js';
 
@@ -68,7 +68,7 @@ export function renderAdminWorkspace(state) {
   const durations = claims
     .map((c) => {
       const r = byId.get(c.id_laporan);
-      return r ? Math.max(0, (Date.parse(c.diajukan) - Date.parse(r.dibuat)) / 3600000) : null;
+      return r ? Math.max(0, (parseTimestampSafe(c.diajukan) - parseTimestampSafe(r.dibuat)) / 3600000) : null;
     })
     .filter((h) => h !== null && !Number.isNaN(h));
   const avgJam = durations.length ? (durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1) : '—';
@@ -177,7 +177,7 @@ export function renderAdminWorkspace(state) {
                 <div class="triage__detail-split divide-y">
                   <div class="flex-col gap-4 p-6">
                     <p class="meta-mono uppercase-track">Data barang di pos</p>
-                    <img src="${escHtml(resolveMediaUrl(selectedReport.foto))}" alt="${escHtml(selectedReport.nama_barang)}" class="aspect-4-3" />
+                    <img src="${escHtml(resolveMediaUrl(selectedReport.foto))}" alt="${escHtml(selectedReport.nama_barang)}" ${IMG_FALLBACK_ATTR} class="aspect-4-3" />
                     <div class="flex flex-wrap gap-2">
                       ${renderTipeBadge(selectedReport.tipe)}
                       ${renderCaseStatusBadge(selectedReport.status)}
@@ -208,7 +208,7 @@ export function renderAdminWorkspace(state) {
                     <p class="meta-mono uppercase-track">Bukti klaim mahasiswa</p>
                     ${
                       selected.lampiran_url
-                        ? `<img src="${escHtml(resolveMediaUrl(selected.lampiran_url))}" alt="Lampiran ${escHtml(selected.lampiran || 'bukti')}" class="aspect-4-3" />`
+                        ? `<img src="${escHtml(resolveMediaUrl(selected.lampiran_url))}" alt="Lampiran ${escHtml(selected.lampiran || 'bukti')}" ${IMG_FALLBACK_ATTR} class="aspect-4-3" />`
                         : `<div class="empty-proof-box">
                             ${icons.imageOff('icon-20 text-muted')}
                             <span class="meta-mono">${escHtml(selected.lampiran ? selected.lampiran : 'Tanpa lampiran foto')}</span>
@@ -313,7 +313,7 @@ export function renderAdminWorkspace(state) {
     `;
   } else if (view === 'arsip') {
     mainContentHtml = `
-      <div class="data-table-wrap rounded-xl border-all">
+      <div class="app-card data-table-wrap overflow-hidden">
         ${
           archive.length === 0
             ? `<p class="px-6 py-12 text-15 text-muted">Belum ada barang yang diserahkan.</p>`
@@ -402,20 +402,36 @@ export function renderAdminWorkspace(state) {
             ${icons.fileDown('icon-16')}
             <span>Export Rekap PDF</span>
           </button>
-          <div class="flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <p class="truncate text-sm font-semibold">${escHtml(session.nama)}</p>
-              <p class="font-mono-id truncate" style="font-size:11px;color:rgba(249,248,246,0.6);">NIP ${escHtml(session.nim)}</p>
+          <div class="flex-col gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="account-avatar" style="background-color:rgba(249,248,246,0.16);color:#F9F8F6;" aria-hidden="true">
+                ${
+                  session.avatar_url
+                    ? `<img src="${escHtml(resolveMediaUrl(session.avatar_url))}" alt="${escHtml(session.nama)}" ${IMG_FALLBACK_ATTR} class="account-avatar__img" />`
+                    : escHtml((session.nama?.[0] || 'A').toUpperCase())
+                }
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold">${escHtml(session.nama)}</p>
+                <p class="font-mono-id truncate" style="font-size:11px;color:rgba(249,248,246,0.65);">NIP ${escHtml(session.nim)}</p>
+              </div>
             </div>
             <button
               type="button"
+              data-admin-open-settings
+              class="admin-rail__export-btn w-full"
+            >
+              ${icons.settings('icon-16')}
+              <span>Pengaturan Akun</span>
+            </button>
+            <button
+              type="button"
               data-admin-logout
-              class="icon-btn"
-              style="color:var(--bg-canvas);"
+              class="admin-rail__export-btn w-full"
               aria-label="Keluar dari akun"
-              title="Keluar"
             >
               ${icons.logOut('icon-16')}
+              <span>Keluar</span>
             </button>
           </div>
           <button
@@ -446,12 +462,12 @@ export function renderAdminWorkspace(state) {
           ${kpis
             .map(
               (k) => `
-              <div class="flex-col gap-2 bg-canvas p-5">
+              <div class="kpi-strip__card">
                 <dt class="font-mono-id flex items-center gap-2 uppercase-track text-muted" style="font-size:11px;">
                   ${k.alert ? `<span aria-hidden="true" style="width:6px;height:6px;border-radius:9999px;background:var(--accent-clay);"></span>` : ''}
                   ${k.label}
                 </dt>
-                <dd class="font-mono-id text-3xl font-semibold tracking-tight text-ink">${escHtml(k.value)}</dd>
+                <dd class="font-mono-id kpi-stat-val text-ink">${escHtml(k.value)}</dd>
                 <dd class="meta-mono">${k.caption}</dd>
               </div>
             `
@@ -497,6 +513,9 @@ export function bindAdminWorkspace(container, state, handlers) {
 
   const logoutBtn = root.querySelector('[data-admin-logout]');
   if (logoutBtn) logoutBtn.addEventListener('click', () => handlers.onLogout());
+
+  const settingsBtn = root.querySelector('[data-admin-open-settings]');
+  if (settingsBtn) settingsBtn.addEventListener('click', () => handlers.onOpenSettings?.());
 
   const feedBtn = root.querySelector('[data-admin-open-feed]');
   if (feedBtn) feedBtn.addEventListener('click', () => handlers.onOpenFeed());

@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { isValidKontak } from './authController.js';
+import { parseJsonArraySafe, toSafeDateString, toSafeISOString } from '../utils/dataParsers.js';
 
 const BUILDINGS = new Set(['Gedung Utama', 'Techno', 'TA', 'RTF', 'Area Lainnya']);
 const STATUS_OPTIONS = new Set(['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup']);
@@ -15,16 +16,6 @@ function todayISO() {
 
 export function formatKodeLaporan(id) {
   return `FND-${String(id).padStart(3, '0')}`;
-}
-
-function parseJsonSafe(val, fallback) {
-  if (val === null || val === undefined) return fallback;
-  if (typeof val === 'object') return val;
-  try {
-    return JSON.parse(val);
-  } catch {
-    return fallback;
-  }
 }
 
 export function mapRowToLaporanView(row, sessionUser) {
@@ -45,7 +36,7 @@ export function mapRowToLaporanView(row, sessionUser) {
     id_pelapor: row.id_pelapor,
     tipe: row.tipe,
     nama_barang: row.nama_barang,
-    tanggal: String(row.tanggal).slice(0, 10),
+    tanggal: toSafeDateString(row.tanggal, todayISO()),
     gedung: row.gedung,
     lokasi: row.lokasi,
     ciri: row.ciri,
@@ -54,8 +45,8 @@ export function mapRowToLaporanView(row, sessionUser) {
     catatan_admin: row.catatan_admin || '',
     kontak: canSeePrivate ? row.kontak : 'Terlindungi · Verifikasi via Petugas',
     foto: row.foto || '/images/bgpoltek.jpeg',
-    dibuat: row.dibuat ? new Date(row.dibuat).toISOString() : new Date().toISOString(),
-    bukti_pertanyaan: parseJsonSafe(row.bukti_pertanyaan, []),
+    dibuat: toSafeISOString(row.dibuat, new Date().toISOString()),
+    bukti_pertanyaan: parseJsonArraySafe(row.bukti_pertanyaan, []),
     kode_laporan: formatKodeLaporan(row.id_laporan),
     kategori_nama: row.nama_kategori || 'Lainnya',
     kategori_clay: row.clay_key || 'other',

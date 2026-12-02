@@ -2,7 +2,7 @@
 
 import { icons } from '../icons.js';
 import { escHtml, printClaimProof } from '../printDocs.js';
-import { resolveMediaUrl } from '../api.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 import { ADMIN_WA_NUMBER, VERIF_OPTIONS, formatRelativeTimeID, formatTanggalID } from '../state.js';
 import {
   bindDropZone,
@@ -81,10 +81,14 @@ export function renderItemDetailDrawer(state) {
   const isOwner = Boolean(session && !isAdmin && report.pelapor?.nim === session.nim);
   const flow = FLOW[report.tipe] || FLOW.Ditemukan;
   const reportClaims = claims.filter((c) => c.id_laporan === report.id_laporan);
+  const pickActiveClaim = (list) =>
+    list.find((c) => (c.status || 'Menunggu') === 'Menunggu') ||
+    list.find((c) => c.status === 'Disetujui') ||
+    list[0];
   const claim = isAdmin
-    ? reportClaims[0]
+    ? pickActiveClaim(reportClaims)
     : session
-      ? reportClaims.find((c) => c.nim === session.nim)
+      ? pickActiveClaim(reportClaims.filter((c) => c.nim === session.nim))
       : undefined;
   const completed = isAdmin || claim ? completedSteps(report, claim) : 0;
 
@@ -108,6 +112,18 @@ export function renderItemDetailDrawer(state) {
           <dt class="text-sm text-muted">Lampiran</dt>
           <dd class="meta-mono text-right">${escHtml(claim.lampiran || 'Tidak ada')}</dd>
         </div>
+        ${
+          claim.lampiran_url
+            ? `<div class="py-4">
+                <img
+                  src="${escHtml(resolveMediaUrl(claim.lampiran_url))}"
+                  alt="Lampiran ${escHtml(claim.lampiran || 'bukti klaim')}"
+                  ${IMG_FALLBACK_ATTR}
+                  class="aspect-4-3 rounded-lg"
+                />
+              </div>`
+            : ''
+        }
       </dl>
     `
     : '';
@@ -296,7 +312,7 @@ export function renderItemDetailDrawer(state) {
           style="height:48px;"
           data-drawer-submit-btn
         >
-          ${drawerDraft.submitting ? 'Mengirim…' : session ? flow.cta : 'Masuk untuk mengajukan'}
+          ${drawerDraft.submitting ? 'Mengirim…' : flow.cta}
         </button>
         ${exportButtonHtml}
       </div>
@@ -311,7 +327,7 @@ export function renderItemDetailDrawer(state) {
       <div class="drawer-overlay" data-drawer-close aria-hidden="true"></div>
       <aside role="dialog" aria-modal="true" aria-labelledby="claim-title" class="drawer-panel">
         <header class="drawer-header">
-          <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center justify-between gap-3">
             <p class="meta-mono uppercase-track">
               <span class="text-ink">#${escHtml(report.kode_laporan)}</span> · ${escHtml(flow.eyebrow)}
             </p>
@@ -320,26 +336,21 @@ export function renderItemDetailDrawer(state) {
             </button>
           </div>
 
-          <div class="flex gap-4">
-            <img src="${escHtml(resolveMediaUrl(report.foto))}" alt="${escHtml(report.nama_barang)}" class="drawer-thumb" />
-            <div class="flex-col min-w-0 gap-2">
-              <h2 id="claim-title" class="font-display text-xl font-bold leading-7 tracking-editorial text-ink">
+          <img src="${escHtml(resolveMediaUrl(report.foto))}" alt="${escHtml(report.nama_barang)}" ${IMG_FALLBACK_ATTR} class="drawer-detail-photo" />
+
+          <div class="flex-col min-w-0 gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="claim-title" class="font-display text-lg font-bold leading-6 tracking-editorial text-ink">
                 ${escHtml(report.nama_barang)}
               </h2>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="location-tag font-mono-id">
-                  ${icons.mapPin('icon-14')}
-                  <span>${escHtml(report.lokasi)}</span>
-                </span>
-                <time datetime="${escHtml(report.dibuat)}" class="meta-mono">
-                  ${escHtml(formatRelativeTimeID(report.dibuat, report.tanggal))}
-                </time>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                ${renderTipeBadge(report.tipe)}
-                ${renderCaseStatusBadge(report.status)}
-                ${report.verifikasi !== 'Valid' ? renderVerifBadge(report.verifikasi) : ''}
-              </div>
+              <time datetime="${escHtml(report.dibuat)}" class="meta-mono">
+                ${escHtml(formatRelativeTimeID(report.dibuat, report.tanggal))}
+              </time>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${renderTipeBadge(report.tipe)}
+              ${renderCaseStatusBadge(report.status)}
+              ${report.verifikasi !== 'Valid' ? renderVerifBadge(report.verifikasi) : ''}
             </div>
           </div>
         </header>
@@ -368,11 +379,25 @@ export function renderItemDetailDrawer(state) {
                   </div>`
                 : ''
             }
-            <dl class="divide-y border-y">
-              <div class="kv-row">
-                <dt class="text-muted">Tanggal</dt>
-                <dd class="font-medium text-ink text-right">${escHtml(formatTanggalID(report.tanggal))}</dd>
+            <dl class="drawer-meta-grid">
+              <div class="drawer-meta-cell">
+                <dt>Gedung</dt>
+                <dd>${escHtml(report.gedung)}</dd>
               </div>
+              <div class="drawer-meta-cell">
+                <dt>Kategori</dt>
+                <dd>${escHtml(report.kategori_nama)}</dd>
+              </div>
+              <div class="drawer-meta-cell">
+                <dt>Lokasi</dt>
+                <dd>${escHtml(report.lokasi)}</dd>
+              </div>
+              <div class="drawer-meta-cell">
+                <dt>Tanggal</dt>
+                <dd class="font-mono-id">${escHtml(formatTanggalID(report.tanggal))}</dd>
+              </div>
+            </dl>
+            <dl class="divide-y border-b">
               <div class="kv-row">
                 <dt class="text-muted">Pelapor</dt>
                 <dd class="font-medium text-ink text-right">${escHtml(report.pelapor?.nama)} (${escHtml(report.pelapor?.nim)})</dd>
@@ -411,10 +436,14 @@ export function bindItemDetailDrawer(container, state, handlers) {
   const isAdmin = state.session?.role === 'admin';
   const flow = FLOW[report.tipe] || FLOW.Ditemukan;
   const reportClaims = state.claims.filter((c) => c.id_laporan === report.id_laporan);
+  const pickActiveClaim = (list) =>
+    list.find((c) => (c.status || 'Menunggu') === 'Menunggu') ||
+    list.find((c) => c.status === 'Disetujui') ||
+    list[0];
   const claim = isAdmin
-    ? reportClaims[0]
+    ? pickActiveClaim(reportClaims)
     : state.session
-      ? reportClaims.find((c) => c.nim === state.session.nim)
+      ? pickActiveClaim(reportClaims.filter((c) => c.nim === state.session.nim))
       : undefined;
   const completed = isAdmin || claim ? completedSteps(report, claim) : 0;
 

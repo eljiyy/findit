@@ -2,7 +2,7 @@
 
 import { icons } from '../icons.js';
 import { escHtml, printClaimProof } from '../printDocs.js';
-import { formatRelativeTimeID } from '../state.js';
+import { formatDateTimeShortID, formatRelativeTimeID } from '../state.js';
 import { renderStatusTracker } from '../ui.js';
 
 export function claimProgress(claim, report) {
@@ -33,8 +33,8 @@ export function renderClaimStatusBar(state) {
 
   const listHtml = claimsExpanded
     ? `
-      <div id="claim-list" class="page-container claim-status-bar__list-wrap">
-        <ul class="divide-y border-b">
+      <div id="claim-list" class="claim-status-bar__list-wrap border-b">
+        <ul class="divide-y">
           ${myClaims
             .map((c) => {
               const r = byId.get(c.id_laporan);
@@ -43,9 +43,17 @@ export function renderClaimStatusBar(state) {
                 <li class="claim-status-bar__item">
                   <div class="min-w-0">
                     <p class="meta-mono">
-                      <span class="text-ink">${escHtml(c.kode)}</span> · #${escHtml(r?.kode_laporan ?? '-')} · ${escHtml(formatRelativeTimeID(c.diajukan))}
+                      <span class="text-ink">${escHtml(c.kode)}</span> · #${escHtml(r?.kode_laporan ?? '-')}
                     </p>
                     <p class="truncate text-sm font-semibold text-ink">${escHtml(r?.nama_barang ?? 'Laporan dihapus')}</p>
+                    <div class="status-log-meta mt-1">
+                      <span>Diajukan: ${escHtml(formatDateTimeShortID(c.diajukan))}</span>
+                      ${
+                        c.diputuskan
+                          ? `<span>·</span><span>${c.status === 'Ditolak' ? 'Ditolak' : 'Disetujui'}: ${escHtml(formatDateTimeShortID(c.diputuskan))}</span>`
+                          : `<span>·</span><span>${escHtml(formatRelativeTimeID(c.diajukan))}</span>`
+                      }
+                    </div>
                   </div>
                   ${renderStatusTracker(p.completed, `Status ${c.kode}`, true)}
                   ${
@@ -57,6 +65,19 @@ export function renderClaimStatusBar(state) {
                           <button type="button" data-claim-bar-open="${r.id_laporan}" class="text-link-btn">
                             Buka detail
                           </button>
+                        </div>`
+                      : ''
+                  }
+                  ${
+                    c.status === 'Ditolak'
+                      ? `<div class="claim-status-bar__note">
+                          <div class="rejection-note-box" role="note">
+                            ${icons.alertCircle('icon-16 shrink-0')}
+                            <div class="min-w-0">
+                              <span class="rejection-note-box__title">Catatan Penolakan Pos Keamanan:</span>
+                              <span>${escHtml(c.catatan || 'Bukti verifikasi belum sesuai dengan data fisik barang di Pos Keamanan.')}</span>
+                            </div>
+                          </div>
                         </div>`
                       : ''
                   }
@@ -72,19 +93,25 @@ export function renderClaimStatusBar(state) {
   return `
     <aside aria-label="Status klaim saya" class="claim-status-bar no-print">
       ${listHtml}
-      <div class="page-container claim-status-bar__summary">
+      <div class="claim-status-bar__summary">
         <div class="min-w-0 flex-1">
-          <p class="meta-mono">
-            Klaim aktif · <span class="text-ink">${escHtml(active.kode)}</span>
+          <p class="meta-mono truncate">
+            Klaim · <span class="text-ink">${escHtml(active.kode)}</span> · ${escHtml(
+              active.diputuskan
+                ? `${active.status === 'Ditolak' ? 'Ditolak' : 'Diputuskan'} ${formatRelativeTimeID(active.diputuskan)}`
+                : formatRelativeTimeID(active.diajukan)
+            )}
           </p>
-          <p class="truncate text-sm font-semibold text-ink" style="max-width:240px;">
+          <p class="truncate text-sm font-semibold text-ink">
             ${escHtml(activeReport?.nama_barang ?? '-')}
           </p>
+          ${
+            active.status === 'Ditolak' && active.catatan
+              ? `<p class="truncate text-xs text-rose">Alasan: ${escHtml(active.catatan)}</p>`
+              : ''
+          }
         </div>
-        <div class="hidden-lg-block" style="width:280px;">
-          ${renderStatusTracker(progress.completed, `Status ${active.kode}`, true)}
-        </div>
-        <span class="badge-status hidden-xs ${progress.tone}" style="padding:0.375rem 0.625rem;">
+        <span class="badge-status hidden-xs shrink-0 ${progress.tone}" style="padding:0.3125rem 0.625rem;">
           ${escHtml(progress.label)}
         </span>
         <button
@@ -92,11 +119,11 @@ export function renderClaimStatusBar(state) {
           data-claim-bar-toggle
           aria-expanded="${claimsExpanded ? 'true' : 'false'}"
           ${claimsExpanded ? 'aria-controls="claim-list"' : ''}
-          class="secondary-btn ml-auto shrink-0 px-3 text-sm"
+          class="secondary-btn ml-auto shrink-0 px-3 text-xs"
         >
-          <span>Klaim Saya (${myClaims.length})</span>
+          <span>Klaim (${myClaims.length})</span>
           <span style="display:inline-flex;transition:transform 200ms ease;transform:${claimsExpanded ? 'rotate(0deg)' : 'rotate(180deg)'};">
-            ${icons.chevronDown('icon-16')}
+            ${icons.chevronDown('icon-14')}
           </span>
         </button>
       </div>

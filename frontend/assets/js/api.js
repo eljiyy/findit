@@ -1,23 +1,36 @@
-// Centralized API Client with JWT Bearer token handling, loading tracking & asset URL resolution
+const PROD_API_URL = 'https://GANTI-DENGAN-URL-RENDER.onrender.com';
+
+// Centralized API Client with JWT Bearer token handling, 401 session guard, loading tracking & asset URL resolution
 
 const TOKEN_KEY = 'fi_pro13_jwt_token';
+const USER_KEY = 'fi_pro13_user';
+
+export const DEFAULT_FALLBACK_IMAGE = 'assets/images/bgpoltek.jpeg';
+export const IMG_FALLBACK_ATTR =
+  'onerror="this.onerror=null;this.src=\'assets/images/bgpoltek.jpeg\';"';
 
 /**
  * Resolve API origin automatically:
- * - Same-origin when served via Express (e.g., http://localhost:5000)
- * - Explicit http://localhost:5000 when opened via XAMPP Apache (port 80/443) or file://
+ * - Same-origin ('') when running locally on localhost / 127.0.0.1 (e.g. http://localhost:5000)
+ * - Explicit http://localhost:5000 when opened via XAMPP Apache subpath (/findit/frontend) or file://
+ * - PROD_API_URL when deployed online (e.g. Vercel)
  */
 export function getApiBase() {
   if (typeof window !== 'undefined' && window.FINDIT_API_BASE) {
     return String(window.FINDIT_API_BASE).replace(/\/$/, '');
   }
-  const { protocol, hostname, port, pathname } = window.location;
+  const { protocol, hostname, pathname } = window.location;
   if (protocol === 'file:') return 'http://localhost:5000';
-  if (pathname.includes('/findit/frontend') || (port !== '5000' && (hostname === 'localhost' || hostname === '127.0.0.1'))) {
-    return `${protocol}//${hostname}:5000`;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    if (pathname.includes('/findit/frontend')) {
+      return `${protocol}//${hostname}:5000`;
+    }
+    return '';
   }
-  return '';
+  return PROD_API_URL.replace(/\/$/, '');
 }
+
+export const API_BASE_URL = getApiBase();
 
 export function getToken() {
   try {
@@ -36,11 +49,34 @@ export function setToken(token) {
   }
 }
 
+export function getStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredUser(user) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSessionStorage() {
+  setToken('');
+  setStoredUser(null);
+}
+
 /**
- * Safely resolves image/upload URLs for both Express static hosting and XAMPP Apache subpath.
- * Handles filenames with special characters via encodeURI.
+ * Safely resolves image/upload URLs for local Express, XAMPP Apache subpath, and Vercel+Render cloud deployment.
+ * Prefixes any /uploads/ path with API_BASE_URL so uploaded photos load properly on Vercel.
  */
-export function resolveMediaUrl(rawPath, fallback = 'assets/images/bgpoltek.jpeg') {
+export function resolveMediaUrl(rawPath, fallback = DEFAULT_FALLBACK_IMAGE) {
   const path = String(rawPath || '').trim();
   if (!path) return fallback;
   if (/^(data:|blob:|https?:\/\/)/i.test(path)) return path;
@@ -71,10 +107,26 @@ export function resolveMediaUrl(rawPath, fallback = 'assets/images/bgpoltek.jpeg
 
 let inflightRequests = 0;
 const loadingListeners = new Set();
+const unauthorizedListeners = new Set();
 
 export function onApiLoadingChange(fn) {
   loadingListeners.add(fn);
   return () => loadingListeners.delete(fn);
+}
+
+export function onUnauthorized(fn) {
+  unauthorizedListeners.add(fn);
+  return () => unauthorizedListeners.delete(fn);
+}
+
+function notifyUnauthorized(message) {
+  unauthorizedListeners.forEach((fn) => {
+    try {
+      fn(message);
+    } catch {
+      // ignore listener errors
+    }
+  });
 }
 
 function setInflight(delta) {
@@ -109,18 +161,29 @@ async function request(endpoint, options = {}) {
     });
 
     const contentType = res.headers.get('content-type') || '';
-    const data = contentType.includes('application/json')
-      ? await res.json()
-      : { ok: res.ok, message: await res.text() };
+    let data;
+    if (contentType.includes('application/json')) {
+      try {
+        data = await res.json();
+      } catch {
+        data = { ok: false, message: `Respon JSON tidak valid dari server (HTTP ${res.status}).` };
+      }
+    } else {
+      data = { ok: res.ok, message: await res.text() };
+    }
 
     if (!res.ok) {
+      const errMessage = data?.message || `Permintaan gagal (HTTP ${res.status}).`;
       if (res.status === 401 && !options.ignoreUnauthorized) {
-        setToken('');
+        clearSessionStorage();
+        if (!options.silentUnauthorized) {
+          notifyUnauthorized(errMessage || 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+        }
       }
       return {
         ok: false,
         status: res.status,
-        message: data?.message || `Permintaan gagal (HTTP ${res.status}).`,
+        message: errMessage,
         data: data?.data,
       };
     }
@@ -132,11 +195,11 @@ async function request(endpoint, options = {}) {
       data: data?.data !== undefined ? data.data : data,
       meta: data?.meta,
     };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       status: 0,
-      message: 'Tidak dapat terhubung ke server backend (pastikan server Express berjalan di port 5000).',
+      message: 'Tidak dapat terhubung ke server backend. Pastikan server Express berjalan.',
     };
   } finally {
     if (track) setInflight(-1);
@@ -147,7 +210,9 @@ export const api = {
   auth: {
     login: (payload) => request('/api/auth/login', { method: 'POST', body: payload, ignoreUnauthorized: true }),
     register: (payload) => request('/api/auth/register', { method: 'POST', body: payload, ignoreUnauthorized: true }),
-    me: () => request('/api/auth/me', { method: 'GET', trackLoading: false }),
+    me: (opts = {}) => request('/api/auth/me', { method: 'GET', trackLoading: false, ...opts }),
+    updateProfile: (formData) => request('/api/auth/profile', { method: 'PUT', body: formData }),
+    updatePassword: (payload) => request('/api/auth/password', { method: 'PUT', body: payload }),
   },
   items: {
     list: (params = {}) => {
@@ -190,6 +255,9 @@ export const api = {
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       return request(`/api/rekap${suffix}`, { method: 'GET', trackLoading: false });
     },
-    resetSeed: () => request('/api/rekap/reset-seed', { method: 'POST' }),
+    resetSeed: () => request('/api/admin/reset-demo', { method: 'POST' }),
+  },
+  admin: {
+    resetDemo: () => request('/api/admin/reset-demo', { method: 'POST' }),
   },
 };

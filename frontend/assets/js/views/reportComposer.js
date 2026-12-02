@@ -2,7 +2,7 @@
 
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
-import { resolveMediaUrl } from '../api.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 import { formatTanggalID, isValidKontak, todayISO } from '../state.js';
 import { bindDropZone, renderCaseStatusBadge, renderDropZone, renderTipeBadge, renderVerifBadge } from '../ui.js';
 
@@ -47,7 +47,15 @@ const composerDraft = {
 export function initComposerDraft(state) {
   const editing = state.editingReport;
   const draftKey = editing ? `edit-${editing.id_laporan}` : `new-${state.composerTipe}-${state.session?.nim || 'guest'}`;
-  if (composerDraft.key === draftKey) return;
+  if (composerDraft.key === draftKey) {
+    if (
+      state.kategori?.length > 0 &&
+      !state.kategori.some((c) => Number(c.id_kategori) === Number(composerDraft.idKategori))
+    ) {
+      composerDraft.idKategori = state.kategori[0].id_kategori;
+    }
+    return;
+  }
 
   const ownPelapor = state.session ? state.pelapor.find((p) => p.nim === state.session.nim) : null;
   composerDraft.key = draftKey;
@@ -81,11 +89,11 @@ function renderPreviewCard(state) {
   const kategoriNama = katObj?.nama_kategori || '-';
 
   return `
-    <article class="item-card app-card p-4">
-      <div class="flex items-center justify-center overflow-hidden rounded-lg bg-hairline" style="aspect-ratio:4/3;">
+    <article class="app-card flex-col gap-3 p-4">
+      <div class="flex items-center justify-center overflow-hidden rounded-lg bg-hairline" style="aspect-ratio:16/10;max-height:180px;">
         ${
           composerDraft.foto?.previewUrl
-            ? `<img src="${escHtml(resolveMediaUrl(composerDraft.foto.previewUrl))}" alt="" style="width:100%;height:100%;object-fit:cover;" />`
+            ? `<img src="${escHtml(resolveMediaUrl(composerDraft.foto.previewUrl))}" alt="" ${IMG_FALLBACK_ATTR} style="width:100%;height:100%;object-fit:cover;" />`
             : `<span class="meta-mono">Belum ada foto</span>`
         }
       </div>
@@ -116,13 +124,16 @@ function renderPreviewCard(state) {
   `;
 }
 
-function renderFieldShell({ id, label, required = false, hint = '', error = '', controlHtml }) {
+function renderFieldShell({ id, label, required = false, hint = '', error = '', labelRight = '', controlHtml }) {
   return `
     <div class="flex-col gap-2">
-      <label for="${id}" class="text-sm font-semibold text-ink">
-        ${escHtml(label)}
-        ${required ? `<span class="font-mono-id text-ink" style="margin-left:0.25rem;" aria-hidden="true">*</span><span class="sr-only"> (wajib)</span>` : ''}
-      </label>
+      <div class="field-label-row">
+        <label for="${id}" class="text-sm font-semibold text-ink">
+          ${escHtml(label)}
+          ${required ? `<span class="font-mono-id text-ink" style="margin-left:0.25rem;" aria-hidden="true">*</span><span class="sr-only"> (wajib)</span>` : ''}
+        </label>
+        ${labelRight}
+      </div>
       ${controlHtml}
       <div data-field-msg="${id}">
         ${
@@ -160,7 +171,7 @@ export function renderReportComposer(state) {
 
   return `
     <div class="page-container composer-wrap" data-composer-root>
-      <div class="mb-10 flex-col gap-4 border-b pb-8">
+      <div class="mb-6 flex-col gap-3 border-b pb-6">
         <button type="button" data-composer-cancel class="text-link-plain w-fit">
           ${icons.arrowLeft('icon-16')}
           <span>Kembali</span>
@@ -168,7 +179,7 @@ export function renderReportComposer(state) {
         <p class="meta-mono uppercase-track">
           ${editing ? `Edit · #${escHtml(editing.kode_laporan)}` : 'Laporan baru'}
         </p>
-        <h1 class="font-display text-4xl font-extrabold leading-none tracking-hero text-ink" data-composer-heading>
+        <h1 class="font-display text-3xl font-extrabold leading-none tracking-hero text-ink" data-composer-heading>
           ${heading}
         </h1>
       </div>
@@ -183,18 +194,7 @@ export function renderReportComposer(state) {
         </aside>
 
         <section class="report-form">
-          ${
-            !session
-              ? `<div class="flex-col gap-4 border-y py-10">
-                  <h2 class="text-base font-semibold text-ink">Masuk untuk membuat laporan</h2>
-                  <p class="text-15 leading-6 text-ink" style="max-width:28rem;">
-                    Identitas pelapor diambil dari akun kampus agar setiap laporan bisa diverifikasi petugas.
-                  </p>
-                  <button type="button" data-composer-login class="primary-btn w-fit px-6 text-sm">
-                    Masuk sekarang
-                  </button>
-                </div>`
-              : `<form id="report-composer-form" novalidate class="flex-col gap-8">
+          <form id="report-composer-form" novalidate class="flex-col gap-6">
                   <fieldset>
                     <legend class="mb-3 text-sm font-semibold text-ink">Jenis laporan</legend>
                     <div class="tipe-toggle-group">
@@ -255,7 +255,8 @@ export function renderReportComposer(state) {
                     id: 'rf-ciri',
                     label: 'Deskripsi & ciri barang',
                     required: true,
-                    hint: `${composerDraft.ciri.length}/500 · Hindari mencantumkan PIN atau kata sandi.`,
+                    labelRight: `<span class="font-mono-id char-counter ${composerDraft.ciri.length >= 420 ? 'is-near-limit' : ''}" data-ciri-counter aria-live="polite">${composerDraft.ciri.length} / 500</span>`,
+                    hint: 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.',
                     error: composerDraft.errors.ciri,
                     controlHtml: `<textarea id="rf-ciri" rows="4" maxlength="500" ${composerDraft.errors.ciri ? 'aria-invalid="true"' : ''} aria-describedby="${composerDraft.errors.ciri ? 'rf-ciri-error' : 'rf-ciri-hint'}" class="field-textarea">${escHtml(composerDraft.ciri)}</textarea>`,
                   })}
@@ -298,7 +299,7 @@ export function renderReportComposer(state) {
                     })}
 
                     ${
-                      session.role === 'admin'
+                      session?.role === 'admin'
                         ? renderFieldShell({
                             id: 'rf-pelapor',
                             label: 'Pelapor',
@@ -333,8 +334,7 @@ export function renderReportComposer(state) {
                       ${editing ? 'Simpan perubahan' : 'Kirim laporan'}
                     </button>
                   </div>
-                </form>`
-          }
+                </form>
         </section>
       </div>
     </div>
@@ -416,10 +416,17 @@ export function bindReportComposer(container, state, handlers) {
   }
 
   const ciriInput = root.querySelector('#rf-ciri');
+  const ciriCounter = root.querySelector('[data-ciri-counter]');
   if (ciriInput) {
     ciriInput.addEventListener('input', (e) => {
       composerDraft.ciri = e.target.value;
-      setFieldError('ciri', '', `${composerDraft.ciri.length}/500 · Hindari mencantumkan PIN atau kata sandi.`);
+      if (ciriCounter) {
+        ciriCounter.textContent = `${composerDraft.ciri.length} / 500`;
+        ciriCounter.classList.toggle('is-near-limit', composerDraft.ciri.length >= 420);
+      }
+      if (composerDraft.errors.ciri) {
+        setFieldError('ciri', '', 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.');
+      }
       updatePreview();
     });
   }
@@ -535,7 +542,7 @@ export function bindReportComposer(container, state, handlers) {
 
       setFieldError('nama', next.nama, 'Contoh: Tumbler stainless navy 600 ml');
       setFieldError('lokasi', next.lokasi, 'Pilih titik terdekat dari tempat kejadian.');
-      setFieldError('ciri', next.ciri, `${composerDraft.ciri.length}/500 · Hindari mencantumkan PIN atau kata sandi.`);
+      setFieldError('ciri', next.ciri, 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.');
       setFieldError('kategori', next.kategori);
       setFieldError('tanggal', next.tanggal);
       setFieldError('kontak', next.kontak, 'Nomor HP atau email kampus. Hanya terlihat oleh petugas.');

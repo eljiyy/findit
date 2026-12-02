@@ -13,6 +13,7 @@
 
   /* Core Warm Editorial Palette */
   --bg-canvas: #F9F8F6;
+  --bg-parchment: #F2EFE9;
   --bg-surface: #EFEDE8;
   --bg-surface-hover: #F2F0EC;
   --bg-skeleton-mid: #F6F4F0;
@@ -20,9 +21,12 @@
   --ink-muted: #62605C;
   --ink-placeholder: rgba(26, 26, 25, 0.62);
   --border-hairline: #E3E1DC;
+  --border-card: #DFDAD0;
   --border-field: #8A877F;
   --accent-clay: #E05A10;
+  --accent-gold: #B8925A;
   --selection-bg: rgba(232, 93, 4, 0.15);
+  --shadow-card: 0 2px 10px rgba(26, 26, 25, 0.04);
 
   /* Semantic Status Palette (>= 6:1 contrast pairs) */
   --emerald-50: #ecfdf5;
@@ -45,9 +49,25 @@
   --rose-800: #9f1239;
   --rose-950: #4c0519;
 
-  /* Layout & Radii */
-  --container-max: 1440px;
+  /* Compact Editorial Layout & Proportion Tokens */
+  --container-max: 1280px;
+  --container-pad: 20px;
+  --navbar-height: 60px;
+  --rail-width: 260px;
+  --admin-rail-width: 236px;
+  --triage-queue-width: 330px;
+  --drawer-width: 460px;
+  --modal-max: 400px;
+  --claim-bar-max: 560px;
+  --login-shell-max: 960px;
+  --login-form-max: 400px;
+  --composer-form-max: 540px;
+  --control-height: 40px;
+  --badge-height: 22px;
+
+  /* Radii */
   --radius-md: 8px;
+  --radius-card: 12px;
   --radius-lg: 12px;
   --radius-full: 9999px;
 }

@@ -4,8 +4,8 @@ import cors from 'cors';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { verifyConnection } from './config/db.js';
-import { verifyToken, optionalAuth, requireAdmin } from './middlewares/authMiddleware.js';
+import { verifyConnection, ensureSchemaMigrations } from './config/db.js';
+import { verifyToken, requireAdmin } from './middlewares/authMiddleware.js';
 import { uploadSingleImage } from './middlewares/uploadMiddleware.js';
 import * as authController from './controllers/authController.js';
 import * as itemController from './controllers/itemController.js';
@@ -22,7 +22,45 @@ const FRONTEND_DIR = path.resolve(__dirname, '..', 'frontend');
 const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 const FRONTEND_IMAGES_DIR = path.resolve(FRONTEND_DIR, 'assets', 'images');
 
-app.use(cors());
+// Build CORS allow-list (local XAMPP/Express, FRONTEND_URL, and *.vercel.app)
+const configuredOrigins = String(process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set([
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  'http://localhost',
+  'http://127.0.0.1',
+  ...configuredOrigins,
+]);
+
+const VERCEL_ORIGIN_RE = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/i;
+
+function isOriginAllowed(origin) {
+  if (!origin) return true; // Same-origin, curl, server-to-server
+  const normalized = origin.replace(/\/$/, '');
+  if (ALLOWED_ORIGINS.has(normalized)) return true;
+  if (VERCEL_ORIGIN_RE.test(normalized)) return true;
+  return false;
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (isOriginAllowed(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error(`Origin tidak diizinkan oleh kebijakan CORS: ${origin}`);
+      err.statusCode = 403;
+      return callback(err);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -41,28 +79,30 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// Auth routes
+// Auth routes (public login/register; protected /me, /profile, /password)
 app.post('/api/auth/login', authController.login);
 app.post('/api/auth/register', authController.register);
 app.get('/api/auth/me', verifyToken, authController.me);
+app.put('/api/auth/profile', verifyToken, uploadSingleImage('avatar'), authController.updateProfile);
+app.put('/api/auth/password', verifyToken, authController.updatePassword);
 
-// Item report routes
-app.get('/api/items/stats', itemController.getPublicStats);
-app.get('/api/items', optionalAuth, itemController.listItems);
+// Item report routes (strictly authenticated)
+app.get('/api/items/stats', verifyToken, itemController.getPublicStats);
+app.get('/api/items', verifyToken, itemController.listItems);
 app.post('/api/items', verifyToken, uploadSingleImage('foto'), itemController.createItem);
 app.put('/api/items/:id', verifyToken, uploadSingleImage('foto'), itemController.updateItem);
 app.patch('/api/items/:id/status', verifyToken, requireAdmin, itemController.updateItemStatus);
 app.patch('/api/items/:id/verifikasi', verifyToken, requireAdmin, itemController.updateItemVerifikasi);
 app.delete('/api/items/:id', verifyToken, requireAdmin, itemController.deleteItem);
 
-// Claim routes
+// Claim routes (strictly authenticated)
 app.get('/api/claims', verifyToken, claimController.listClaims);
 app.post('/api/claims', verifyToken, uploadSingleImage('lampiran'), claimController.createClaim);
 app.patch('/api/claims/:id', verifyToken, requireAdmin, claimController.updateClaimChecklist);
 app.post('/api/claims/:id/decision', verifyToken, requireAdmin, claimController.decideClaim);
 
-// Master data & Analytics routes
-app.get('/api/kategori', masterController.listKategori);
+// Master data & Analytics routes (strictly authenticated)
+app.get('/api/kategori', verifyToken, masterController.listKategori);
 app.post('/api/kategori', verifyToken, requireAdmin, masterController.createKategori);
 app.put('/api/kategori/:id', verifyToken, requireAdmin, masterController.updateKategori);
 app.delete('/api/kategori/:id', verifyToken, requireAdmin, masterController.deleteKategori);
@@ -73,6 +113,9 @@ app.put('/api/pelapor/:id', verifyToken, requireAdmin, masterController.updatePe
 app.delete('/api/pelapor/:id', verifyToken, requireAdmin, masterController.deletePelapor);
 
 app.get('/api/rekap', verifyToken, requireAdmin, masterController.getRekap);
+
+// One-click demo database reset (admin-only)
+app.post('/api/admin/reset-demo', verifyToken, requireAdmin, masterController.resetSeed);
 app.post('/api/rekap/reset-seed', verifyToken, requireAdmin, masterController.resetSeed);
 
 // API 404 handler
@@ -80,7 +123,12 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ ok: false, message: 'Endpoint API tidak ditemukan.' });
 });
 
-// SPA fallback for frontend
+// Explicit login page route
+app.get('/login', (_req, res) => {
+  res.sendFile(path.join(FRONTEND_DIR, 'login.html'));
+});
+
+// SPA fallback for frontend (index.html enforces zero-flicker auth redirect to login.html)
 app.get('*', (_req, res) => {
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
 });
@@ -94,6 +142,14 @@ app.use((err, _req, res, _next) => {
     message: err.message || 'Terjadi kesalahan internal pada server.',
   });
 });
+
+ensureSchemaMigrations()
+  .then(() => {
+    console.log('[FindIt DB] Schema migrations & demo name sync verified.');
+  })
+  .catch((err) => {
+    console.warn('[FindIt DB] Startup migration skipped:', err.message);
+  });
 
 app.listen(PORT, () => {
   console.log(`FindIt Polibatam server running at http://localhost:${PORT}`);

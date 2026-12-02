@@ -1,10 +1,18 @@
 // Student Dashboard & DualRole Embedded Admin Tabs (Moderasi, Master Kategori, Data Pelapor, Rekap)
 
 import { icons, renderClayBadge } from '../icons.js';
-import { escHtml, printRekap } from '../printDocs.js';
-import { resolveMediaUrl } from '../api.js';
-import { STATUS_OPTIONS, computeRekapLocal, formatTanggalID } from '../state.js';
-import { renderCaseStatusBadge, renderVerifBadge } from '../ui.js';
+import { escHtml, printClaimProof, printRekap } from '../printDocs.js';
+import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
+import {
+  STATUS_OPTIONS,
+  computeRekapLocal,
+  formatDateTimeShortID,
+  formatRelativeTimeID,
+  formatTanggalID,
+  todayISO,
+} from '../state.js';
+import { renderCaseStatusBadge, renderStatusTracker, renderVerifBadge } from '../ui.js';
+import { claimProgress } from './claimStatusBar.js';
 
 const CLAY_KEYS = [
   { value: 'electronics', label: 'Elektronik' },
@@ -33,19 +41,145 @@ export const adminSubState = {
   toDate: '',
 };
 
+const STUDENT_FILTER_PILLS = [
+  { key: 'semua', label: 'Semua' },
+  { key: 'menunggu', label: 'Menunggu Verifikasi' },
+  { key: 'aktif', label: 'Aktif' },
+  { key: 'selesai', label: 'Selesai' },
+];
+
+const studentDashState = {
+  filter: 'semua',
+};
+
+function matchesStudentFilter(r, filterKey) {
+  if (filterKey === 'menunggu') return r.verifikasi === 'Menunggu';
+  if (filterKey === 'aktif') return r.status === 'Aktif' || r.status === 'Cocok/Ditemukan';
+  if (filterKey === 'selesai') return r.status === 'Dikembalikan' || r.status === 'Ditutup';
+  return true;
+}
+
+function renderStudentReportsBody(myReports, filteredReports, filterKey) {
+  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
+  if (myReports.length === 0) {
+    return `
+      <div class="flex-col items-center justify-center px-6 py-12 text-center">
+        <img src="${escHtml(emptyImg)}" alt="Belum ada laporan" ${IMG_FALLBACK_ATTR} class="empty-thumb" style="margin:0 auto;" />
+        <p class="mt-3 font-display text-base font-bold text-ink">Belum ada laporan pribadi</p>
+        <p class="mt-1 text-xs text-muted">
+          Klik tombol Buat Laporan Baru jika Anda kehilangan atau menemukan barang di kampus.
+        </p>
+      </div>
+    `;
+  }
+
+  if (filteredReports.length === 0) {
+    const label = STUDENT_FILTER_PILLS.find((p) => p.key === filterKey)?.label || 'filter ini';
+    return `
+      <div class="flex-col items-center justify-center px-6 py-10 text-center">
+        <p class="font-display text-base font-bold text-ink">Tidak ada laporan pada kategori "${escHtml(label)}"</p>
+        <p class="mt-1 text-xs text-muted">Pilih filter lain untuk melihat seluruh riwayat laporan Anda.</p>
+        <button type="button" data-dash-filter="semua" class="secondary-btn mt-4 px-4 text-xs font-semibold">
+          Tampilkan Semua (${myReports.length})
+        </button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="data-table-wrap">
+      <table class="data-table data-table--sm data-table--hover" style="min-width:740px;">
+        <thead>
+          <tr>
+            <th class="th-pad-lg">Kode &amp; Waktu</th>
+            <th class="th-pad-lg">Barang</th>
+            <th class="th-pad-lg">Lokasi &amp; Tanggal</th>
+            <th class="th-pad-lg">Verifikasi &amp; Catatan</th>
+            <th class="th-pad-lg">Status</th>
+            <th class="th-pad-lg text-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filteredReports
+            .map(
+              (r) => `
+              <tr>
+                <td class="td-pad-lg">
+                  <span class="font-mono-id text-xs font-bold text-ink">#${escHtml(r.kode_laporan)}</span>
+                  <div class="status-log-meta mt-1">
+                    <span>${escHtml(formatDateTimeShortID(r.dibuat, r.tanggal))}</span>
+                  </div>
+                  <p class="meta-mono">${escHtml(formatRelativeTimeID(r.dibuat, r.tanggal))}</p>
+                </td>
+                <td class="td-pad-lg">
+                  <button type="button" data-dash-inspect="${r.id_laporan}" class="text-left font-semibold text-ink text-link-plain" style="min-height:auto;">
+                    ${escHtml(r.nama_barang)}
+                  </button>
+                  <p class="text-xs text-muted">${escHtml(r.tipe)} · ${escHtml(r.kategori_nama)}</p>
+                </td>
+                <td class="td-pad-lg text-xs text-ink">
+                  <p class="font-semibold text-ink">${escHtml(r.gedung)}</p>
+                  <p class="text-muted">${escHtml(r.lokasi)}</p>
+                  <p class="font-mono-id text-muted mt-1">${escHtml(formatTanggalID(r.tanggal))}</p>
+                </td>
+                <td class="td-pad-lg">
+                  <div class="flex-col gap-2" style="max-width:260px;">
+                    ${renderVerifBadge(r.verifikasi)}
+                    ${
+                      r.verifikasi === 'Tidak Valid' || r.catatan_admin
+                        ? `<div class="rejection-note-box" role="note">
+                            ${icons.alertCircle('icon-14 shrink-0')}
+                            <div class="min-w-0">
+                              <span class="rejection-note-box__title">Catatan Pos Keamanan:</span>
+                              <span>${escHtml(r.catatan_admin || 'Laporan perlu diperbaiki sesuai arahan petugas.')}</span>
+                            </div>
+                          </div>`
+                        : `<span class="status-log-meta">${
+                            r.verifikasi === 'Valid' ? 'Terverifikasi petugas' : 'Menunggu pemeriksaan petugas'
+                          }</span>`
+                    }
+                  </div>
+                </td>
+                <td class="td-pad-lg">${renderCaseStatusBadge(r.status)}</td>
+                <td class="td-pad-lg text-right">
+                  <button type="button" data-dash-edit="${r.id_laporan}" class="secondary-btn px-3 text-xs font-semibold">
+                    ${icons.edit3('icon-14')}
+                    <span>${r.verifikasi === 'Tidak Valid' ? 'Perbaiki' : 'Edit / Revisi'}</span>
+                  </button>
+                </td>
+              </tr>
+            `
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
 /* ==================== MAHASISWA DASHBOARD ==================== */
 export function renderStudentDashboard(state) {
   const session = state.session;
   if (!session) return '';
 
-  const myReports = (state.allReports || []).filter((r) => r.pelapor?.nim === session.nim);
+  const allReports = state.allReports || [];
+  const myReports = allReports.filter((r) => r.pelapor?.nim === session.nim);
+  const myClaims = (state.claims || []).filter((c) => c.nim === session.nim);
+  const reportsById = new Map(allReports.map((r) => [r.id_laporan, r]));
+
   const mAktif = myReports.filter((r) => r.status === 'Aktif').length;
   const mCocok = myReports.filter((r) => r.status === 'Cocok/Ditemukan').length;
   const mSelesai = myReports.filter(
     (r) => r.status === 'Dikembalikan' || r.status === 'Ditutup'
   ).length;
 
-  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
+  const filterCounts = {
+    semua: myReports.length,
+    menunggu: myReports.filter((r) => matchesStudentFilter(r, 'menunggu')).length,
+    aktif: myReports.filter((r) => matchesStudentFilter(r, 'aktif')).length,
+    selesai: myReports.filter((r) => matchesStudentFilter(r, 'selesai')).length,
+  };
+  const filteredReports = myReports.filter((r) => matchesStudentFilter(r, studentDashState.filter));
 
   return `
     <div class="page-container dashboard-wrap" data-student-dash>
@@ -58,8 +192,8 @@ export function renderStudentDashboard(state) {
           <h1 class="mt-1 font-display text-2xl font-extrabold tracking-editorial text-ink">
             Dashboard Mahasiswa · ${escHtml(session.nama)}
           </h1>
-          <p class="mt-1 text-sm text-ink">
-            NIM <span class="font-mono-id font-semibold">${escHtml(session.nim)}</span> · Kelola dan pantau status laporan barang milik Anda sendiri.
+          <p class="mt-1 text-sm text-muted">
+            NIM <span class="font-mono-id font-semibold text-ink">${escHtml(session.nim)}</span> · Kelola laporan dan pantau riwayat verifikasi Anda.
           </p>
         </div>
         <button type="button" data-dash-new-report class="primary-btn px-4 text-sm">
@@ -77,9 +211,9 @@ export function renderStudentDashboard(state) {
         ]
           .map(
             (k) => `
-            <div class="app-card p-5">
-              <p class="font-mono-id text-xs font-semibold uppercase-track text-ink" style="font-size:11px;">${k.label}</p>
-              <p class="font-mono-id mt-2 text-3xl font-bold ${k.tone}">${k.value}</p>
+            <div class="app-card" style="padding:14px 16px;">
+              <p class="font-mono-id text-xs font-semibold uppercase-track text-muted" style="font-size:11px;">${k.label}</p>
+              <p class="font-mono-id kpi-stat-val mt-1 ${k.tone}">${k.value}</p>
             </div>
           `
           )
@@ -90,77 +224,111 @@ export function renderStudentDashboard(state) {
         <div class="flex flex-col justify-between gap-2 border-b px-6 py-4 sm-row sm-items-center">
           <div>
             <h2 class="font-display text-base font-bold text-ink">Riwayat Laporan Milik Anda</h2>
-            <p class="text-xs text-ink">
+            <p class="text-xs text-muted">
               Hak akses Mahasiswa: Anda hanya dapat mengubah atau merevisi laporan milik Anda sendiri.
             </p>
           </div>
-          <span class="inline-flex w-fit items-center gap-1-5 rounded-lg border-all bg-hairline px-3 text-xs font-semibold text-ink" style="padding-top:6px;padding-bottom:6px;">
+          <span class="inline-flex w-fit items-center gap-1-5 rounded-lg border-all bg-surface px-3 text-xs font-semibold text-ink" style="padding-top:6px;padding-bottom:6px;">
             ${icons.lock('icon-14')}
             <span>Data Terisolasi</span>
           </span>
         </div>
 
-        ${
-          myReports.length === 0
-            ? `<div class="flex-col items-center justify-center px-6 py-12 text-center">
-                <img src="${escHtml(emptyImg)}" alt="Belum ada laporan" class="empty-thumb" style="margin:0 auto;" />
-                <p class="mt-3 font-display text-base font-bold text-ink">Belum ada laporan pribadi</p>
-                <p class="mt-1 text-xs text-ink">
-                  Klik tombol Buat Laporan Baru jika Anda kehilangan atau menemukan barang di kampus.
-                </p>
-              </div>`
-            : `<div class="data-table-wrap">
-                <table class="data-table data-table--sm data-table--hover" style="min-width:700px;">
-                  <thead>
-                    <tr>
-                      <th class="th-pad-lg">Kode</th>
-                      <th class="th-pad-lg">Barang</th>
-                      <th class="th-pad-lg">Lokasi &amp; Tanggal</th>
-                      <th class="th-pad-lg">Verifikasi</th>
-                      <th class="th-pad-lg">Status</th>
-                      <th class="th-pad-lg text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${myReports
-                      .map(
-                        (r) => `
-                        <tr>
-                          <td class="font-mono-id td-pad-lg text-xs font-bold text-ink">#${escHtml(r.kode_laporan)}</td>
-                          <td class="td-pad-lg">
-                            <button type="button" data-dash-inspect="${r.id_laporan}" class="text-left font-semibold text-ink text-link-plain" style="min-height:auto;">
-                              ${escHtml(r.nama_barang)}
-                            </button>
-                            <p class="text-xs text-ink">${escHtml(r.tipe)} · ${escHtml(r.kategori_nama)}</p>
-                          </td>
-                          <td class="td-pad-lg text-xs text-ink">
-                            <p class="font-semibold text-ink">${escHtml(r.gedung)}</p>
-                            <p>${escHtml(formatTanggalID(r.tanggal))}</p>
-                          </td>
-                          <td class="td-pad-lg">
-                            ${renderVerifBadge(r.verifikasi)}
+        <div class="dash-filter-bar" role="group" aria-label="Filter cepat laporan saya" data-dash-filter-bar>
+          ${STUDENT_FILTER_PILLS.map((pill) => {
+            const active = studentDashState.filter === pill.key;
+            return `
+              <button
+                type="button"
+                data-dash-filter="${pill.key}"
+                aria-pressed="${active ? 'true' : 'false'}"
+                class="dash-filter-pill ${active ? 'is-active' : ''}"
+              >
+                <span>${pill.label}</span>
+                <span class="font-mono-id dash-filter-pill__count">${filterCounts[pill.key]}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div data-dash-reports-body>
+          ${renderStudentReportsBody(myReports, filteredReports, studentDashState.filter)}
+        </div>
+      </div>
+
+      ${
+        myClaims.length > 0
+          ? `<div class="app-card overflow-hidden">
+              <div class="flex flex-col justify-between gap-2 border-b px-6 py-4 sm-row sm-items-center">
+                <div>
+                  <h2 class="font-display text-base font-bold text-ink">Log Riwayat Status Klaim Saya</h2>
+                  <p class="text-xs text-muted">
+                    Pantau tahapan verifikasi, waktu keputusan, dan catatan Pos Keamanan untuk setiap klaim Anda.
+                  </p>
+                </div>
+                <span class="font-mono-id text-xs font-semibold text-ink">${myClaims.length} klaim</span>
+              </div>
+              <ul class="divide-y">
+                ${myClaims
+                  .map((c) => {
+                    const rep = reportsById.get(c.id_laporan);
+                    const prog = claimProgress(c, rep);
+                    return `
+                      <li class="claim-history-row">
+                        <div class="claim-history-row__top">
+                          <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                              <span class="font-mono-id text-xs font-bold text-ink">${escHtml(c.kode)}</span>
+                              <span class="meta-mono">#${escHtml(rep?.kode_laporan ?? '-')}</span>
+                              <span class="badge-status ${prog.tone}">${escHtml(prog.label)}</span>
+                            </div>
+                            <p class="mt-1 text-sm font-bold text-ink">${escHtml(rep?.nama_barang ?? 'Laporan telah dihapus')}</p>
+                            <div class="status-log-meta mt-1">
+                              <span>Diajukan: ${escHtml(formatDateTimeShortID(c.diajukan))}</span>
+                              ${
+                                c.diputuskan
+                                  ? `<span>·</span><span>${c.status === 'Ditolak' ? 'Ditolak' : 'Diputuskan'}: ${escHtml(formatDateTimeShortID(c.diputuskan))}</span>`
+                                  : `<span>·</span><span>${escHtml(formatRelativeTimeID(c.diajukan))}</span>`
+                              }
+                            </div>
+                          </div>
+                          <div class="flex flex-col gap-3 sm-row sm-items-center mt-2">
+                            <div style="min-width:220px;">
+                              ${renderStatusTracker(prog.completed, `Status ${c.kode}`, true)}
+                            </div>
                             ${
-                              r.catatan_admin
-                                ? `<p class="mt-1 text-xs text-rose" style="max-width:200px;">Catatan: ${escHtml(r.catatan_admin)}</p>`
+                              rep
+                                ? `<div class="flex items-center gap-3 shrink-0">
+                                    <button type="button" data-dash-claim-print="${c.id_klaim}" class="text-link-btn text-xs">
+                                      Cetak PDF
+                                    </button>
+                                    <button type="button" data-dash-inspect="${rep.id_laporan}" class="secondary-btn px-3 text-xs font-semibold">
+                                      Detail
+                                    </button>
+                                  </div>`
                                 : ''
                             }
-                          </td>
-                          <td class="td-pad-lg">${renderCaseStatusBadge(r.status)}</td>
-                          <td class="td-pad-lg text-right">
-                            <button type="button" data-dash-edit="${r.id_laporan}" class="secondary-btn px-3 text-xs font-semibold">
-                              ${icons.edit3('icon-14')}
-                              <span>Edit / Revisi</span>
-                            </button>
-                          </td>
-                        </tr>
-                      `
-                      )
-                      .join('')}
-                  </tbody>
-                </table>
-              </div>`
-        }
-      </div>
+                          </div>
+                        </div>
+                        ${
+                          c.status === 'Ditolak'
+                            ? `<div class="rejection-note-box" role="note">
+                                ${icons.alertCircle('icon-16 shrink-0')}
+                                <div class="min-w-0">
+                                  <span class="rejection-note-box__title">Alasan Penolakan Pos Keamanan:</span>
+                                  <span>${escHtml(c.catatan || 'Bukti verifikasi belum sesuai dengan data fisik barang di Pos Keamanan.')}</span>
+                                </div>
+                              </div>`
+                            : ''
+                        }
+                      </li>
+                    `;
+                  })
+                  .join('')}
+              </ul>
+            </div>`
+          : ''
+      }
     </div>
   `;
 }
@@ -175,18 +343,46 @@ export function bindStudentDashboard(container, state, handlers) {
   const newBtn = root.querySelector('[data-dash-new-report]');
   if (newBtn) newBtn.addEventListener('click', () => handlers.onOpenNewReport());
 
-  root.querySelectorAll('[data-dash-inspect]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = Number(btn.getAttribute('data-dash-inspect'));
-      if (id) handlers.onInspectReport(id);
+  const bindReportRowActions = (scopeEl) => {
+    scopeEl.querySelectorAll('[data-dash-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-dash-inspect'));
+        if (id) handlers.onInspectReport(id);
+      });
     });
-  });
 
-  root.querySelectorAll('[data-dash-edit]').forEach((btn) => {
+    scopeEl.querySelectorAll('[data-dash-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-dash-edit'));
+        const r = state.allReports.find((item) => item.id_laporan === id);
+        if (r) handlers.onEditReport(r);
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-dash-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextFilter = btn.getAttribute('data-dash-filter') || 'semua';
+        if (studentDashState.filter === nextFilter) return;
+        studentDashState.filter = nextFilter;
+        container.innerHTML = renderStudentDashboard(state);
+        bindStudentDashboard(container, state, handlers);
+      });
+    });
+  };
+
+  bindReportRowActions(root);
+
+  root.querySelectorAll('[data-dash-claim-print]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const id = Number(btn.getAttribute('data-dash-edit'));
-      const r = state.allReports.find((item) => item.id_laporan === id);
-      if (r) handlers.onEditReport(r);
+      const claimId = Number(btn.getAttribute('data-dash-claim-print'));
+      const claim = (state.claims || []).find((c) => c.id_klaim === claimId);
+      const report = claim ? (state.allReports || []).find((r) => r.id_laporan === claim.id_laporan) : null;
+      if (claim && report) {
+        const p = claimProgress(claim, report);
+        if (!printClaimProof(report, claim, p.completed)) {
+          handlers.onNotify?.('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'err');
+        }
+      }
     });
   });
 }
@@ -194,44 +390,55 @@ export function bindStudentDashboard(container, state, handlers) {
 /* ==================== ADMIN EMBEDDED TABS (MODERASI / KATEGORI / PELAPOR / REKAP) ==================== */
 export function exportReportsCSV(reports) {
   const headers = [
-    'Kode',
+    'Kode Laporan',
     'Nama Barang',
     'Tipe',
     'Kategori',
     'Gedung',
-    'Lokasi',
+    'Lokasi Detail',
     'Tanggal',
-    'Status',
-    'Verifikasi',
     'Pelapor',
-    'NIM',
+    'Status Verifikasi',
+    'Status Kasus',
   ];
+  const escapeCell = (val) => {
+    const clean = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+    return `"${clean.replace(/"/g, '""')}"`;
+  };
   const lines = [
-    headers.join(','),
-    ...reports.map((r) =>
-      [
-        r.kode_laporan,
+    headers.map(escapeCell).join(','),
+    ...reports.map((r) => {
+      const pelaporLabel = r.pelapor?.nama
+        ? r.pelapor?.nim && r.pelapor.nim !== '••••••••••'
+          ? `${r.pelapor.nama} (${r.pelapor.nim})`
+          : r.pelapor.nama
+        : '-';
+      return [
+        `#${r.kode_laporan}`,
         r.nama_barang,
         r.tipe,
         r.kategori_nama,
         r.gedung,
         r.lokasi,
         r.tanggal,
-        r.status,
+        pelaporLabel,
         r.verifikasi,
-        r.pelapor?.nama,
-        r.pelapor?.nim,
+        r.status,
       ]
-        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-        .join(',')
-    ),
+        .map(escapeCell)
+        .join(',');
+    }),
   ];
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  // UTF-8 BOM (\uFEFF) ensures Microsoft Excel opens Indonesian characters & symbols cleanly
+  const csvContent = `\uFEFF${lines.join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `rekap-findit-polibatam-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `rekap-findit-polibatam-${todayISO()}.csv`;
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
@@ -253,7 +460,7 @@ function renderModerasiRows(filteredMod) {
   if (filteredMod.length === 0) {
     return `
       <div class="flex-col items-center justify-center py-12 text-center">
-        <img src="${escHtml(emptyImg)}" alt="Data tidak ditemukan" class="empty-thumb" style="margin:0 auto;" />
+        <img src="${escHtml(emptyImg)}" alt="Data tidak ditemukan" ${IMG_FALLBACK_ATTR} class="empty-thumb" style="margin:0 auto;" />
         <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
       </div>
     `;
@@ -647,11 +854,11 @@ export function renderEmbeddedAdminTab(tab, state) {
         <div class="no-print flex flex-wrap gap-2">
           <button type="button" data-rekap-csv class="secondary-btn px-4 text-xs font-bold">
             ${icons.fileDown('icon-16')}
-            <span>Unduh Rekap CSV</span>
+            <span>Unduh CSV (Excel)</span>
           </button>
           <button type="button" data-rekap-pdf class="primary-btn px-4 text-xs font-bold">
             ${icons.printer('icon-16')}
-            <span>Cetak / Simpan PDF</span>
+            <span>Cetak Rekap PDF</span>
           </button>
         </div>
       </div>
@@ -972,7 +1179,21 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
     });
   }
   const csvBtn = root.querySelector('[data-rekap-csv]');
-  if (csvBtn) csvBtn.addEventListener('click', () => exportReportsCSV(state.allReports));
+  if (csvBtn) {
+    csvBtn.addEventListener('click', () => {
+      const filteredReports = state.allReports.filter(
+        (l) =>
+          (!adminSubState.fromDate || l.tanggal >= adminSubState.fromDate) &&
+          (!adminSubState.toDate || l.tanggal <= adminSubState.toDate)
+      );
+      if (filteredReports.length === 0) {
+        handlers.onNotify?.('Tidak ada data laporan pada rentang tanggal yang dipilih.', 'info');
+        return;
+      }
+      exportReportsCSV(filteredReports);
+      handlers.onNotify?.(`Rekap CSV (${filteredReports.length} laporan) berhasil diunduh.`, 'ok');
+    });
+  }
 
   const pdfBtn = root.querySelector('[data-rekap-pdf]');
   if (pdfBtn) {

@@ -1,9 +1,56 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" class="auth-verifying">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FindIt Polibatam — Kampus Lost &amp; Found (PRO-13)</title>
+    <script>
+      (function () {
+        try {
+          if (!localStorage.getItem('fi_pro13_jwt_token')) {
+            window.location.replace('login.html');
+            return;
+          }
+          var rawBg = localStorage.getItem('findit_bg_pref_v1');
+          if (rawBg) {
+            var pref = JSON.parse(rawBg);
+            var root = document.documentElement;
+            var preset = pref.preset || 'stone-dot';
+            root.setAttribute('data-bg-preset', preset);
+            var isDark = preset === 'midnight-espresso';
+            if (preset === 'custom-color' && pref.customColor) {
+              var hex = String(pref.customColor).replace('#', '');
+              if (hex.length === 6) {
+                var r = parseInt(hex.slice(0, 2), 16);
+                var g = parseInt(hex.slice(2, 4), 16);
+                var b = parseInt(hex.slice(4, 6), 16);
+                if (0.2126 * r + 0.7152 * g + 0.0722 * b < 95) isDark = true;
+              }
+            }
+            root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light');
+            root.style.setProperty('--bg-custom-color', pref.customColor || '#F2EFE9');
+            root.style.setProperty('--bg-overlay-alpha', String(Math.min(85, Math.max(0, Number(pref.overlayOpacity ?? 35))) / 100));
+            root.style.setProperty('--bg-overlay-blur', Math.min(16, Math.max(0, Number(pref.overlayBlur ?? 4))) + 'px');
+            if (preset === 'campus-polibatam') {
+              root.style.setProperty('--bg-custom-image', 'url("assets/images/bgpoltek.jpeg")');
+            } else if (preset === 'custom-image' && pref.customImage) {
+              root.style.setProperty('--bg-custom-image', 'url("' + pref.customImage + '")');
+            } else {
+              root.style.setProperty('--bg-custom-image', 'none');
+            }
+          }
+        } catch (_err) {
+          if (!localStorage.getItem('fi_pro13_jwt_token')) {
+            window.location.replace('login.html');
+          }
+        }
+      })();
+    </script>
+    <style>
+      html.auth-verifying body {
+        visibility: hidden;
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -14,6 +61,7 @@
     <link rel="stylesheet" href="assets/css/styles.css" />
   </head>
   <body>
+    <div id="bg-backdrop-layer" class="bg-backdrop-layer" aria-hidden="true"></div>
     <div id="app" class="app-shell"></div>
     <script type="module" src="assets/js/main.js"></script>
   </body>
