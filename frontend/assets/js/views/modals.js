@@ -25,7 +25,7 @@ export function renderSuccessModal(modal) {
           <img src="${escHtml(badgeImg)}" alt="Status berhasil" ${IMG_FALLBACK_ATTR} class="rounded-lg" style="width:100%;height:100%;object-fit:contain;" />
         </div>
 
-        <div class="mt-4 inline-flex items-center gap-1-5 rounded-lg px-3" style="border:1px solid var(--emerald-200);background-color:var(--emerald-100);color:var(--emerald-800);padding-top:4px;padding-bottom:4px;font-size:12px;font-weight:600;">
+        <div class="mt-4 inline-flex items-center gap-1-5 rounded-lg px-3 modal-success-pill">
           ${icons.checkCircle2('icon-14')}
           <span>${modal.mode === 'claim' ? 'Klaim Terverifikasi Siap Dikirim' : 'Laporan Berhasil Dicatat'}</span>
         </div>

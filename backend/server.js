@@ -1,8 +1,15 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '.env') });
+dotenv.config();
 
 import { verifyConnection, ensureSchemaMigrations } from './config/db.js';
 import { verifyToken, requireAdmin } from './middlewares/authMiddleware.js';
@@ -12,9 +19,6 @@ import * as itemController from './controllers/itemController.js';
 import * as claimController from './controllers/claimController.js';
 import * as masterController from './controllers/masterController.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
 
@@ -22,13 +26,21 @@ const FRONTEND_DIR = path.resolve(__dirname, '..', 'frontend');
 const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 const FRONTEND_IMAGES_DIR = path.resolve(FRONTEND_DIR, 'assets', 'images');
 
-// Build CORS allow-list (local XAMPP/Express, FRONTEND_URL, and *.vercel.app)
-const configuredOrigins = String(process.env.FRONTEND_URL || '')
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+// Environment-aware CORS: defaults to '*' in local dev when FRONTEND_URL is unset or '*',
+// and enforces strict origin allow-list (+ *.vercel.app) when FRONTEND_URL is set in production.
+const rawFrontendUrl = String(process.env.FRONTEND_URL ?? '*').trim();
+const allowWildcardCors = rawFrontendUrl === '' || rawFrontendUrl === '*';
+
+const configuredOrigins = rawFrontendUrl
   .split(',')
-  .map((o) => o.trim().replace(/\/$/, ''))
-  .filter(Boolean);
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter((o) => o && o !== '*');
 
 const ALLOWED_ORIGINS = new Set([
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
   'http://localhost:5000',
   'http://127.0.0.1:5000',
   'http://localhost',
@@ -40,34 +52,57 @@ const VERCEL_ORIGIN_RE = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/i
 
 function isOriginAllowed(origin) {
   if (!origin) return true; // Same-origin, curl, server-to-server
-  const normalized = origin.replace(/\/$/, '');
+  const normalized = origin.replace(/\/+$/, '');
   if (ALLOWED_ORIGINS.has(normalized)) return true;
   if (VERCEL_ORIGIN_RE.test(normalized)) return true;
   return false;
 }
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (isOriginAllowed(origin)) {
-        return callback(null, true);
-      }
-      const err = new Error(`Origin tidak diizinkan oleh kebijakan CORS: ${origin}`);
-      err.statusCode = 403;
-      return callback(err);
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
+  cors(
+    allowWildcardCors
+      ? {
+          origin: '*',
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization'],
+        }
+      : {
+          origin(origin, callback) {
+            if (isOriginAllowed(origin)) {
+              return callback(null, true);
+            }
+            const err = new Error(`Origin tidak diizinkan oleh kebijakan CORS: ${origin}`);
+            err.statusCode = 403;
+            return callback(err);
+          },
+          credentials: true,
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization'],
+        }
+  )
 );
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Static assets: uploaded photos, local images fallback, and pure HTML/CSS/JS frontend
-app.use('/uploads', express.static(UPLOADS_DIR));
-app.use('/images', express.static(FRONTEND_IMAGES_DIR));
-app.use(express.static(FRONTEND_DIR));
+const setCrossOriginMediaHeaders = (res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+};
+
+app.use('/uploads', express.static(UPLOADS_DIR, { setHeaders: setCrossOriginMediaHeaders }));
+app.use('/images', express.static(FRONTEND_IMAGES_DIR, { setHeaders: setCrossOriginMediaHeaders }));
+app.use(
+  express.static(FRONTEND_DIR, {
+    setHeaders(res, filePath) {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  })
+);
 
 // Health check
 app.get('/api/health', async (_req, res) => {

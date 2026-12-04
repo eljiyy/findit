@@ -14,19 +14,24 @@
   /* Core Warm Editorial Palette */
   --bg-canvas: #F9F8F6;
   --bg-parchment: #F2EFE9;
-  --bg-surface: #EFEDE8;
-  --bg-surface-hover: #F2F0EC;
+  --bg-surface: #F5F2EC;
+  --bg-surface-hover: #EFECE5;
+  --bg-input: #FAF9F7;
   --bg-skeleton-mid: #F6F4F0;
   --ink: #1A1A19;
   --ink-muted: #62605C;
-  --ink-placeholder: rgba(26, 26, 25, 0.62);
-  --border-hairline: #E3E1DC;
-  --border-card: #DFDAD0;
-  --border-field: #8A877F;
+  --ink-placeholder: rgba(26, 26, 25, 0.56);
+  --border-hairline: #E6E2DA;
+  --border-card: rgba(26, 26, 25, 0.08);
+  --border-card-hover: rgba(26, 26, 25, 0.16);
+  --border-input: #E2DDD5;
+  --border-field: #D5CFC5;
   --accent-clay: #E05A10;
   --accent-gold: #B8925A;
   --selection-bg: rgba(232, 93, 4, 0.15);
-  --shadow-card: 0 2px 10px rgba(26, 26, 25, 0.04);
+  --shadow-card: 0 2px 8px rgba(26, 26, 25, 0.03);
+  --shadow-card-hover: 0 12px 28px rgba(26, 26, 25, 0.07);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Semantic Status Palette (>= 6:1 contrast pairs) */
   --emerald-50: #ecfdf5;
@@ -49,25 +54,25 @@
   --rose-800: #9f1239;
   --rose-950: #4c0519;
 
-  /* Compact Editorial Layout & Proportion Tokens */
+  /* Compact Editorial Layout & Proportion Tokens (8px rhythm) */
   --container-max: 1280px;
-  --container-pad: 20px;
-  --navbar-height: 60px;
-  --rail-width: 260px;
-  --admin-rail-width: 236px;
-  --triage-queue-width: 330px;
-  --drawer-width: 460px;
-  --modal-max: 400px;
+  --container-pad: 24px;
+  --navbar-height: 62px;
+  --rail-width: 250px;
+  --admin-rail-width: 240px;
+  --triage-queue-width: 332px;
+  --drawer-width: 472px;
+  --modal-max: 420px;
   --claim-bar-max: 560px;
   --login-shell-max: 960px;
   --login-form-max: 400px;
-  --composer-form-max: 540px;
-  --control-height: 40px;
-  --badge-height: 22px;
+  --composer-form-max: 560px;
+  --control-height: 42px;
+  --badge-height: 24px;
 
   /* Radii */
-  --radius-md: 8px;
-  --radius-card: 12px;
-  --radius-lg: 12px;
+  --radius-md: 10px;
+  --radius-card: 16px;
+  --radius-lg: 16px;
   --radius-full: 9999px;
 }

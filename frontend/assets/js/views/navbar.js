@@ -1,9 +1,9 @@
 // Structured 3-Zone Sticky Navbar + Contained User Account Dropdown Pill
 
-import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
 import { computeTabCounts } from '../state.js';
+import { renderAvatarContent } from '../ui.js';
 
 export const STATUS_TABS = [
   { key: 'semua', label: 'Semua' },
@@ -59,12 +59,11 @@ export function renderNavbar(state) {
 
   const isFeedActive = activePage === 'discovery' || activePage === 'daftar';
   const fullName = session?.nama || (isAdmin ? 'Petugas Keamanan' : 'Mahasiswa');
-  const firstName = fullName.split(' ')[0];
-  const avatarInitial = (firstName[0] || 'U').toUpperCase();
-  const avatarUrl = session?.avatar_url ? resolveMediaUrl(session.avatar_url) : '';
-  const avatarHtml = avatarUrl
-    ? `<img src="${escHtml(avatarUrl)}" alt="${escHtml(fullName)}" ${IMG_FALLBACK_ATTR} class="account-avatar__img" />`
-    : escHtml(avatarInitial);
+  const avatarHtml = renderAvatarContent(session?.avatar_url, fullName, {
+    imgClass: 'account-avatar__img',
+    initialClass: 'account-avatar__fallback',
+    maxInitials: 1,
+  });
 
   const primaryLinksHtml = isAdmin
     ? `
@@ -100,7 +99,7 @@ export function renderNavbar(state) {
           title="${escHtml(fullName)}"
         >
           <span class="account-avatar" aria-hidden="true">${avatarHtml}</span>
-          <span class="account-trigger-name hidden-xs">${escHtml(firstName)}</span>
+          <span class="account-trigger-name hidden-xs">${escHtml(fullName)}</span>
           <span class="account-trigger-caret" aria-hidden="true">${icons.chevronDown('icon-14')}</span>
         </button>
 

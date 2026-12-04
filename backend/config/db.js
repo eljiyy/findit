@@ -1,6 +1,12 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 dotenv.config();
 
 /**
@@ -80,7 +86,21 @@ export async function ensureSchemaMigrations() {
            END
        WHERE nama = 'Yusuf Ramadhan'`
     );
+    await conn.query(
+      `UPDATE pelapor
+       SET nim = '33126057'
+       WHERE nama = 'Yusuf Fauzi' AND nim = '3312601057'`
+    );
     await conn.query(`UPDATE klaim_barang SET nama = 'Yusuf Fauzi' WHERE nama = 'Yusuf Ramadhan'`);
+
+    // Ensure Fitra Luqmanul Safa (NIM 3312601056) student account exists on existing DBs
+    const [fitraRows] = await conn.query('SELECT id FROM accounts WHERE nim = ? LIMIT 1', ['3312601056']);
+    if (fitraRows.length === 0) {
+      await conn.query(
+        `INSERT INTO accounts (nim, nama, email, nohp, password_hash, role)
+         VALUES ('3312601056', 'Fitra Luqmanul Safa', 'fitra.safa@students.polibatam.ac.id', '081234560011', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa')`
+      );
+    }
   } finally {
     conn.release();
   }

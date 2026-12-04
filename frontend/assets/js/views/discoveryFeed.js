@@ -161,25 +161,26 @@ export function renderDiscoveryFeed(state) {
         <img src="assets/images/bgpoltek.jpeg" alt="" aria-hidden="true" class="campus-pulse-banner__bg" />
         <div class="campus-pulse-banner__content">
           <div class="campus-pulse-banner__left">
-            <p class="campus-pulse-banner__eyebrow">POLITEKNIK NEGERI BATAM · SISTEM LOST &amp; FOUND</p>
-            <h2 class="campus-pulse-banner__greeting">Selamat datang, ${escHtml(displayName)}</h2>
+            <h2 class="campus-pulse-banner__greeting">Halo, ${escHtml(displayName)}</h2>
             <p class="campus-pulse-banner__sub">
-              Pantau temuan terbaru, laporkan kehilangan, atau verifikasi kepemilikan langsung bersama Pos Keamanan.
+              Pantau temuan terbaru atau laporkan barang hilang di Politeknik Negeri Batam.
             </p>
           </div>
-          <div class="campus-pulse-pills">
-            <span class="campus-pulse-pill">
-              <span class="campus-pulse-dot campus-pulse-dot--clay" aria-hidden="true"></span>
-              <span data-pulse-aktif>${totalAktif} Aktif</span>
-            </span>
-            <span class="campus-pulse-pill">
-              <span class="campus-pulse-dot campus-pulse-dot--emerald" aria-hidden="true"></span>
-              <span data-pulse-kembali>${totalKembali} Dikembalikan</span>
-            </span>
-            <span class="campus-pulse-pill campus-pulse-pill--desk">
-              ${icons.shieldCheck('icon-12')}
-              <span>Pos Keamanan Gedung Utama</span>
-            </span>
+          <div class="campus-pulse-stats" aria-label="Statistik laporan kampus">
+            <div class="campus-pulse-stat">
+              <span class="campus-pulse-stat__val font-mono-id" data-pulse-aktif>${totalAktif}</span>
+              <span class="campus-pulse-stat__label">
+                <span class="campus-pulse-dot campus-pulse-dot--clay" aria-hidden="true"></span>
+                <span>Barang Aktif</span>
+              </span>
+            </div>
+            <div class="campus-pulse-stat">
+              <span class="campus-pulse-stat__val font-mono-id" data-pulse-kembali>${totalKembali}</span>
+              <span class="campus-pulse-stat__label">
+                <span class="campus-pulse-dot campus-pulse-dot--emerald" aria-hidden="true"></span>
+                <span>Berhasil Kembali</span>
+              </span>
+            </div>
           </div>
         </div>
       </section>
@@ -413,9 +414,9 @@ export function patchDiscoveryFeed(container, state, handlers) {
     statsEl.innerHTML = `<strong class="text-ink">${totalAktif}</strong> aktif · <strong class="text-ink">${totalKembali}</strong> kembali`;
   }
   const pulseAktif = root.querySelector('[data-pulse-aktif]');
-  if (pulseAktif) pulseAktif.textContent = `${totalAktif} Aktif`;
+  if (pulseAktif) pulseAktif.textContent = String(totalAktif);
   const pulseKembali = root.querySelector('[data-pulse-kembali]');
-  if (pulseKembali) pulseKembali.textContent = `${totalKembali} Dikembalikan`;
+  if (pulseKembali) pulseKembali.textContent = String(totalKembali);
 
   ['feed-search', 'feed-drawer-search'].forEach((id) => {
     const inp = root.querySelector(`#${id}`);

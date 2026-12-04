@@ -1,9 +1,10 @@
 // Social-App Inspired Account Settings (Pengaturan Akun)
 // Tabs: Profil Saya (IG/FB style), Keamanan Akun (Password), Tampilan & Background Studio
 
-import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
+import { resolveMediaUrl } from '../api.js';
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
+import { renderAvatarContent } from '../ui.js';
 import {
   BG_PRESETS,
   COLOR_SWATCHES,
@@ -58,11 +59,11 @@ function syncProfileDraft(session) {
 }
 
 function renderAvatarVisual(previewUrl, nama) {
-  if (previewUrl) {
-    return `<img src="${escHtml(previewUrl)}" alt="Foto profil ${escHtml(nama)}" ${IMG_FALLBACK_ATTR} class="settings-avatar__img" />`;
-  }
-  const initial = (String(nama || 'U').trim()[0] || 'U').toUpperCase();
-  return `<span class="settings-avatar__initial" aria-hidden="true">${escHtml(initial)}</span>`;
+  return renderAvatarContent(previewUrl, nama, {
+    imgClass: 'settings-avatar__img',
+    initialClass: 'settings-avatar__initial',
+    maxInitials: 2,
+  });
 }
 
 function renderProfilTab(state) {

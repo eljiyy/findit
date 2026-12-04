@@ -1,5 +1,3 @@
-const PROD_API_URL = 'https://GANTI-DENGAN-URL-RENDER.onrender.com';
-
 // Centralized API Client with JWT Bearer token handling, 401 session guard, loading tracking & asset URL resolution
 
 const TOKEN_KEY = 'fi_pro13_jwt_token';
@@ -9,25 +7,43 @@ export const DEFAULT_FALLBACK_IMAGE = 'assets/images/bgpoltek.jpeg';
 export const IMG_FALLBACK_ATTR =
   'onerror="this.onerror=null;this.src=\'assets/images/bgpoltek.jpeg\';"';
 
+function normalizeBaseUrl(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+}
+
 /**
- * Resolve API origin automatically:
- * - Same-origin ('') when running locally on localhost / 127.0.0.1 (e.g. http://localhost:5000)
- * - Explicit http://localhost:5000 when opened via XAMPP Apache subpath (/findit/frontend) or file://
- * - PROD_API_URL when deployed online (e.g. Vercel)
+ * Centralized environment-aware API & asset origin resolver:
+ * 1. Explicit runtime override via `window.FINDIT_API_URL` (or `window.FINDIT_API_BASE`)
+ * 2. HTML meta tag `<meta name="findit-api-url" content="https://...">` (for split Vercel + Render deploys)
+ * 3. Same-origin (`window.location.origin`) when served directly by Express or a reverse proxy
  */
 export function getApiBase() {
-  if (typeof window !== 'undefined' && window.FINDIT_API_BASE) {
-    return String(window.FINDIT_API_BASE).replace(/\/$/, '');
-  }
-  const { protocol, hostname, pathname } = window.location;
-  if (protocol === 'file:') return 'http://localhost:5000';
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    if (pathname.includes('/findit/frontend')) {
-      return `${protocol}//${hostname}:5000`;
+  if (typeof window !== 'undefined') {
+    const globalOverride = window.FINDIT_API_URL || window.FINDIT_API_BASE;
+    if (globalOverride && String(globalOverride).trim()) {
+      return normalizeBaseUrl(globalOverride);
     }
-    return '';
   }
-  return PROD_API_URL.replace(/\/$/, '');
+
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+    const metaEl = document.querySelector('meta[name="findit-api-url"]');
+    const metaContent = metaEl?.getAttribute('content');
+    if (metaContent && metaContent.trim()) {
+      return normalizeBaseUrl(metaContent);
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.location) {
+    const origin = window.location.origin;
+    if (origin && origin !== 'null' && /^https?:\/\//i.test(origin)) {
+      return normalizeBaseUrl(origin);
+    }
+  }
+
+  return '';
 }
 
 export const API_BASE_URL = getApiBase();
@@ -84,7 +100,11 @@ export function resolveMediaUrl(rawPath, fallback = DEFAULT_FALLBACK_IMAGE) {
   const apiBase = getApiBase();
   if (path.startsWith('/uploads/') || path.startsWith('uploads/')) {
     const clean = path.startsWith('/') ? path : `/${path}`;
-    return encodeURI(`${apiBase}${clean}`);
+    try {
+      return encodeURI(`${apiBase}${decodeURI(clean)}`);
+    } catch {
+      return encodeURI(`${apiBase}${clean}`);
+    }
   }
 
   // Normalize "/images/..." or "images/..." or "assets/images/..." to relative "assets/images/..."

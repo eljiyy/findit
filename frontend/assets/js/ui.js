@@ -79,6 +79,35 @@ export function renderScoreBadge(skor = 0) {
   return `<span class="badge-score font-mono-id ${tone}">${Number(skor)}% · ${tier}</span>`;
 }
 
+/* ==================== USER AVATAR WITH INITIALS FALLBACK ==================== */
+export const AVATAR_FALLBACK_ONERROR =
+  "this.onerror=null;this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';";
+
+export function getInitials(fullName, maxChars = 1) {
+  const parts = String(fullName || 'U')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (maxChars >= 2 && parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return (parts[0][0] || 'U').toUpperCase();
+}
+
+export function renderAvatarContent(
+  rawUrl,
+  fullName,
+  { imgClass = 'account-avatar__img', initialClass = 'account-avatar__fallback', maxInitials = 1 } = {}
+) {
+  const initials = getInitials(fullName, maxInitials);
+  const resolved = rawUrl ? resolveMediaUrl(rawUrl, '') : '';
+  if (!resolved) {
+    return `<span class="${initialClass}" aria-hidden="true">${escHtml(initials)}</span>`;
+  }
+  return `<img src="${escHtml(resolved)}" alt="Foto profil ${escHtml(fullName || 'Pengguna')}" onerror="${AVATAR_FALLBACK_ONERROR}" class="${imgClass}" /><span class="${initialClass}" style="display:none;" aria-hidden="true">${escHtml(initials)}</span>`;
+}
+
 /* ==================== STATUS TRACKER ==================== */
 export const CLAIM_STEPS = ['Diajukan', 'Verifikasi Bukti', 'Serah Terima'];
 
@@ -426,27 +455,27 @@ export function bindItemCards(root, onInspect) {
 export function renderSkeletonCard() {
   return `
     <div aria-hidden="true" class="skeleton-card">
-      <div class="skeleton rounded-lg" style="width:100%;height:150px;"></div>
+      <div class="skeleton" style="width:100%;aspect-ratio:16/10;border-radius:12px;"></div>
       <div class="flex items-center justify-between">
-        <div class="skeleton rounded-lg" style="height:11px;width:58px;"></div>
-        <div class="skeleton rounded-lg" style="height:11px;width:68px;"></div>
+        <div class="skeleton rounded-full" style="height:12px;width:62px;"></div>
+        <div class="skeleton rounded-full" style="height:12px;width:72px;"></div>
       </div>
-      <div class="flex-col gap-1">
-        <div class="skeleton rounded-lg" style="height:16px;width:85%;"></div>
-        <div class="skeleton rounded-lg" style="height:16px;width:55%;"></div>
+      <div class="flex-col gap-1-5">
+        <div class="skeleton rounded-lg" style="height:16px;width:86%;"></div>
+        <div class="skeleton rounded-lg" style="height:16px;width:54%;"></div>
       </div>
-      <div class="skeleton rounded-lg" style="height:11px;width:65%;align-self:center;"></div>
+      <div class="skeleton rounded-full" style="height:24px;width:64%;"></div>
       <div class="flex-col gap-1">
         <div class="skeleton rounded-lg" style="height:11px;width:100%;"></div>
         <div class="skeleton rounded-lg" style="height:11px;width:72%;"></div>
       </div>
       <div class="flex items-center gap-2">
-        <div class="skeleton rounded-full" style="height:22px;width:56px;"></div>
-        <div class="skeleton rounded-full" style="height:22px;width:48px;"></div>
+        <div class="skeleton rounded-full" style="height:24px;width:58px;"></div>
+        <div class="skeleton rounded-full" style="height:24px;width:52px;"></div>
       </div>
-      <div class="flex items-center justify-between border-t pt-2">
+      <div class="flex items-center justify-between mt-auto border-t pt-3">
         <div class="skeleton rounded-full" style="height:16px;width:96px;"></div>
-        <div class="skeleton rounded-full" style="height:30px;width:30px;"></div>
+        <div class="skeleton rounded-full" style="height:32px;width:32px;"></div>
       </div>
     </div>
   `;

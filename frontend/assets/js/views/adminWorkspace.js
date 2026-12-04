@@ -4,7 +4,7 @@ import { icons } from '../icons.js';
 import { escHtml, printHandover, printRekap } from '../printDocs.js';
 import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 import { computeRekapLocal, formatRelativeTimeID, formatTanggalID, parseTimestampSafe } from '../state.js';
-import { renderCaseStatusBadge, renderScoreBadge, renderTipeBadge } from '../ui.js';
+import { renderAvatarContent, renderCaseStatusBadge, renderScoreBadge, renderTipeBadge } from '../ui.js';
 import { bindEmbeddedAdminTab, renderEmbeddedAdminTab } from './studentDashboard.js';
 
 const VIEW_LABEL = {
@@ -405,11 +405,11 @@ export function renderAdminWorkspace(state) {
           <div class="flex-col gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <span class="account-avatar" style="background-color:rgba(249,248,246,0.16);color:#F9F8F6;" aria-hidden="true">
-                ${
-                  session.avatar_url
-                    ? `<img src="${escHtml(resolveMediaUrl(session.avatar_url))}" alt="${escHtml(session.nama)}" ${IMG_FALLBACK_ATTR} class="account-avatar__img" />`
-                    : escHtml((session.nama?.[0] || 'A').toUpperCase())
-                }
+                ${renderAvatarContent(session.avatar_url, session.nama, {
+                  imgClass: 'account-avatar__img',
+                  initialClass: 'account-avatar__fallback',
+                  maxInitials: 1,
+                })}
               </span>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-semibold">${escHtml(session.nama)}</p>

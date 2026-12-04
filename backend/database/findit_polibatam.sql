@@ -119,14 +119,15 @@ CREATE TABLE `klaim_barang` (
 -- SEED DATA
 -- Demo Passwords (hashed with bcryptjs cost=10):
 --   Admin (security@polibatam.ac.id / NIP 197901012008011001): admin123
---   Mahasiswa (33126057, 3312501011, 3312501024): mhs123
+--   Mahasiswa (33126057 Yusuf Fauzi, 3312601056 Fitra Luqmanul Safa, 3312501011, 3312501024): mhs123
 -- ============================================================================
 
 INSERT INTO `accounts` (`id`, `nim`, `nama`, `email`, `nohp`, `password_hash`, `role`) VALUES
   (1, '197901012008011001', 'Petugas Keamanan Polibatam', 'security@polibatam.ac.id', '081572877012', '$2a$10$KI.Ru1UxiO0KdBVXrItbbubLt8M/OHKntBd73OVhGj.lalpIoaFIe', 'admin'),
   (2, '3312501011', 'Rizky Pratama', 'rizky.pratama@students.polibatam.ac.id', '081234560011', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa'),
   (3, '3312501024', 'Nadia Putri', 'nadia.putri@students.polibatam.ac.id', '081377889900', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa'),
-  (4, '33126057', 'Yusuf Fauzi', 'yusuf.fauzi@students.polibatam.ac.id', '081277665544', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa');
+  (4, '33126057', 'Yusuf Fauzi', 'yusuf.fauzi@students.polibatam.ac.id', '081277665544', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa'),
+  (5, '3312601056', 'Fitra Luqmanul Safa', 'fitra.safa@students.polibatam.ac.id', '081234560011', '$2a$10$gRhskP/jriXOKcdapGkn2uS4mquf67xxXYtrIqc5VZN6fBVAjwVrG', 'mahasiswa');
 
 INSERT INTO `kategori_barang` (`id_kategori`, `nama_kategori`, `clay_key`) VALUES
   (1, 'Elektronik', 'electronics'),
@@ -143,7 +144,7 @@ INSERT INTO `pelapor` (`id_pelapor`, `nama`, `nim`, `kontak`) VALUES
   (3, 'Pamdal', '0000000001', '081572877012'),
   (4, 'Bagas Mahendra', '4312501008', '082170094412'),
   (5, 'Siti Aulia', '3312501049', '085264118820'),
-  (6, 'Yusuf Fauzi', '3312601057', '081276578139');
+  (6, 'Yusuf Fauzi', '33126057', '081277665544');
 
 INSERT INTO `laporan_barang`
   (`id_laporan`, `id_kategori`, `id_pelapor`, `tipe`, `nama_barang`, `tanggal`, `gedung`, `lokasi`, `ciri`, `status`, `verifikasi`, `catatan_admin`, `kontak`, `foto`, `dibuat`, `bukti_pertanyaan`)
