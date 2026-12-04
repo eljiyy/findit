@@ -7,6 +7,17 @@ export const CAMPUS_BUILDINGS = new Set(['Gedung Utama', 'Techno', 'TA', 'RTF', 
 export const CAMPUS_SECURITY_WA = '628117700113';
 
 /**
+ * Strictly parses positive integer route/payload IDs (rejects floats, scientific notation, negatives, or non-digits).
+ * Returns the integer value or null when invalid.
+ */
+export function parsePositiveInt(value) {
+  const raw = String(value ?? '').trim();
+  if (!/^[1-9]\d{0,10}$/.test(raw)) return null;
+  const num = Number(raw);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+/**
  * Returns local calendar date in YYYY-MM-DD format.
  */
 export function todayISO() {

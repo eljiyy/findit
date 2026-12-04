@@ -43,6 +43,15 @@ function saveRemembered(enabled, role, credential) {
 }
 
 const remembered = readRemembered();
+const initialParams =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
+const initialInfoBanner =
+  initialParams.get('reason') === 'session_expired'
+    ? 'Sesi Anda telah berakhir. Silakan masuk kembali.'
+    : '';
+if (initialInfoBanner && typeof window !== 'undefined' && window.history?.replaceState) {
+  window.history.replaceState(null, '', window.location.pathname);
+}
 
 const draft = {
   role: remembered?.role === 'admin' ? 'admin' : 'mahasiswa',
@@ -54,6 +63,7 @@ const draft = {
   showRegPassword: false,
   submitting: false,
   redirectPath: null,
+  infoMessage: initialInfoBanner,
   errors: {},
   toastMessage: '',
   reg: { nama: '', nim: '', nohp: '', email: '', password: '' },
@@ -320,6 +330,12 @@ function renderLoginView() {
               `;
             }).join('')}
           </div>
+
+          ${
+            draft.infoMessage
+              ? `<div role="status" class="glass-info-banner">${icons.info('icon-16 shrink-0')}<span>${escHtml(draft.infoMessage)}</span></div>`
+              : ''
+          }
 
           ${isRegister ? renderRegisterModeForm(busy) : renderLoginModeForm(isAdmin, busy)}
 

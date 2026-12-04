@@ -14,28 +14,36 @@
           }
           var rawBg = localStorage.getItem('findit_bg_pref_v1');
           if (rawBg) {
-            var pref = JSON.parse(rawBg);
+            var pref = JSON.parse(rawBg) || {};
             var root = document.documentElement;
-            var preset = pref.preset || 'stone-dot';
+            var allowed = ['stone-dot', 'campus-polibatam', 'warm-alabaster', 'sage-editorial', 'midnight-espresso', 'custom-color', 'custom-image'];
+            var preset = allowed.indexOf(pref.preset) !== -1 ? pref.preset : 'stone-dot';
+            var customColor = /^#[0-9a-fA-F]{6}$/.test(String(pref.customColor || '')) ? String(pref.customColor) : '#F3F0EA';
+            var opRaw = Number(pref.overlayOpacity ?? 35);
+            var blurRaw = Number(pref.overlayBlur ?? 4);
+            var op = Number.isFinite(opRaw) ? Math.min(85, Math.max(0, Math.round(opRaw))) : 35;
+            var blur = Number.isFinite(blurRaw) ? Math.min(16, Math.max(0, Math.round(blurRaw))) : 4;
+            var safeImg = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(pref.customImage || '')) ? String(pref.customImage) : '';
+            if (preset === 'custom-image' && !safeImg) preset = 'stone-dot';
             root.setAttribute('data-bg-preset', preset);
             var isDark = preset === 'midnight-espresso';
-            if (preset === 'custom-color' && pref.customColor) {
-              var hex = String(pref.customColor).replace('#', '');
-              if (hex.length === 6) {
-                var r = parseInt(hex.slice(0, 2), 16);
-                var g = parseInt(hex.slice(2, 4), 16);
-                var b = parseInt(hex.slice(4, 6), 16);
-                if (0.2126 * r + 0.7152 * g + 0.0722 * b < 95) isDark = true;
-              }
+            if (preset === 'custom-color') {
+              var hex = customColor.slice(1);
+              var r = parseInt(hex.slice(0, 2), 16);
+              var g = parseInt(hex.slice(2, 4), 16);
+              var b = parseInt(hex.slice(4, 6), 16);
+              if (0.2126 * r + 0.7152 * g + 0.0722 * b < 95) isDark = true;
             }
-            root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light');
-            root.style.setProperty('--bg-custom-color', pref.customColor || '#F2EFE9');
-            root.style.setProperty('--bg-overlay-alpha', String(Math.min(85, Math.max(0, Number(pref.overlayOpacity ?? 35))) / 100));
-            root.style.setProperty('--bg-overlay-blur', Math.min(16, Math.max(0, Number(pref.overlayBlur ?? 4))) + 'px');
+            var mode = isDark ? 'dark' : 'light';
+            root.setAttribute('data-theme', mode);
+            root.setAttribute('data-theme-mode', mode);
+            root.style.setProperty('--bg-custom-color', customColor);
+            root.style.setProperty('--bg-overlay-alpha', String(op / 100));
+            root.style.setProperty('--bg-overlay-blur', blur + 'px');
             if (preset === 'campus-polibatam') {
               root.style.setProperty('--bg-custom-image', 'url("assets/images/bgpoltek.jpeg")');
-            } else if (preset === 'custom-image' && pref.customImage) {
-              root.style.setProperty('--bg-custom-image', 'url("' + pref.customImage + '")');
+            } else if (preset === 'custom-image' && safeImg) {
+              root.style.setProperty('--bg-custom-image', 'url("' + safeImg + '")');
             } else {
               root.style.setProperty('--bg-custom-image', 'none');
             }

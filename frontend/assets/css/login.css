@@ -359,9 +359,23 @@
   gap: 8px;
   padding: 9px 12px;
   border-radius: 12px;
-  border: 1px solid var(--rose-200);
-  background-color: rgba(255, 228, 230, 0.85);
-  color: var(--rose-800);
+  border: 1px solid var(--status-danger-border, var(--rose-200));
+  background-color: var(--status-danger-bg, rgba(255, 228, 230, 0.85));
+  color: var(--status-danger-text, var(--rose-800));
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.glass-info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--status-cocok-border, #C0D6F2);
+  background-color: var(--status-cocok-bg, #EEF4FC);
+  color: var(--status-cocok-text, #234F8C);
   font-size: 12.5px;
   line-height: 1.4;
 }

@@ -84,10 +84,11 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Static assets with proper cross-origin headers
+// Static assets with proper cross-origin & MIME-sniff protection headers
 const setCrossOriginMediaHeaders = (res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'public, max-age=86400');
 };
 
@@ -104,11 +105,17 @@ app.use(
   })
 );
 
-// Rate-limiter for public auth endpoints (max 10 attempts per IP per 15 minutes)
+// Rate-limiters for public auth endpoints & password changes (max 10 attempts per IP per 15 minutes)
 const authRateLimiter = createAuthRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxAttempts: 10,
   message: 'Terlalu banyak percobaan login. Silakan coba lagi dalam beberapa menit.',
+});
+
+const passwordRateLimiter = createAuthRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 10,
+  message: 'Terlalu banyak percobaan ubah kata sandi. Silakan coba lagi nanti.',
 });
 
 // Public health check
@@ -127,7 +134,7 @@ app.post('/api/auth/login', authRateLimiter, authController.login);
 app.post('/api/auth/register', authRateLimiter, authController.register);
 app.get('/api/auth/me', verifyToken, authController.me);
 app.put('/api/auth/profile', verifyToken, uploadSingleImage('avatar'), authController.updateProfile);
-app.put('/api/auth/password', verifyToken, authController.updatePassword);
+app.put('/api/auth/password', verifyToken, passwordRateLimiter, authController.updatePassword);
 
 // Item report routes (strictly authenticated; ownership enforced in controller)
 app.get('/api/items/stats', verifyToken, itemController.getPublicStats);
@@ -186,6 +193,9 @@ app.use((err, _req, res, _next) => {
   }
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({ ok: false, message: 'Format JSON pada permintaan tidak valid.' });
+  }
+  if (err?.code === 'ER_DUP_ENTRY') {
+    return res.status(409).json({ ok: false, message: 'Data sudah terdaftar dan tidak boleh duplikat.' });
   }
 
   const status = Number(err?.statusCode || err?.status || 500);

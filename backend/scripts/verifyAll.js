@@ -1,16 +1,25 @@
 /**
- * Automated End-to-End Backend Smoke Test for FindIt Polibatam (PRO-13)
+ * Expanded Automated End-to-End QA & Security Smoke Test for FindIt Polibatam (PRO-13)
  * Usage: npm run verify (from backend/) against http://localhost:5000 (or VERIFY_BASE_URL)
- * Zero external test frameworks — uses native Node.js fetch (Node 18+).
+ * Zero external test frameworks — uses native Node.js fetch & FormData (Node 18+).
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOADS_DIR = path.resolve(__dirname, '..', 'uploads');
 const BASE_URL = (process.env.VERIFY_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '');
 
 const results = [];
 let studentToken = '';
+let studentUser = null;
 let adminToken = '';
 let createdItemId = null;
 let createdKategoriId = null;
+let validKategoriId = 1;
 
 function todayISO() {
   const d = new Date();
@@ -20,15 +29,15 @@ function todayISO() {
   return `${y}-${m}-${day}`;
 }
 
-async function apiReq(path, { method = 'GET', token = '', body } = {}) {
+async function apiReq(endpoint, { method = 'GET', token = '', body, formData } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !formData) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: formData ? formData : body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   const text = await res.text();
@@ -61,7 +70,7 @@ async function runTest(number, name, fn) {
 
 async function cleanupTempRecords() {
   const cleaned = [];
-  if (createdItemId && (studentToken || adminToken)) {
+  if (createdItemId && (adminToken || studentToken)) {
     const res = await apiReq(`/api/items/${createdItemId}`, {
       method: 'DELETE',
       token: adminToken || studentToken,
@@ -85,7 +94,7 @@ async function cleanupTempRecords() {
 }
 
 async function main() {
-  console.log(`\nFindIt Polibatam (PRO-13) — E2E Smoke Verification`);
+  console.log(`\nFindIt Polibatam (PRO-13) — Grand Finalization E2E & Security Verification`);
   console.log(`Target API: ${BASE_URL}\n`);
 
   // Pre-flight reachability check
@@ -104,7 +113,7 @@ async function main() {
   }
 
   try {
-    // 1. Unauthenticated GET /api/items -> 401 Unauthorized
+    // [1] Unauthenticated GET /api/items -> 401 Unauthorized
     await runTest(1, 'Unauthenticated GET /api/items returns 401', async () => {
       const res = await apiReq('/api/items');
       assert(res.status === 401, `Expected 401, got ${res.status}`);
@@ -112,8 +121,7 @@ async function main() {
       return 'HTTP 401 Unauthorized';
     });
 
-    // 2. Student login (33126057 / mhs123) -> JWT without password hash
-    let studentUser = null;
+    // [2] Student login (33126057 / mhs123) -> JWT without password hash
     await runTest(2, 'Student login (33126057 / mhs123) returns JWT without password hash', async () => {
       const res = await apiReq('/api/auth/login', {
         method: 'POST',
@@ -131,7 +139,7 @@ async function main() {
       return `${user.nama} (${user.nim})`;
     });
 
-    // 3. Student attempting Admin route (POST /api/kategori) -> 403 Forbidden
+    // [3] Student attempting Admin route (POST /api/kategori) -> 403 Forbidden
     await runTest(3, 'Student attempting Admin route POST /api/kategori returns 403', async () => {
       assert(studentToken, 'Student token tidak tersedia');
       const res = await apiReq('/api/kategori', {
@@ -143,23 +151,21 @@ async function main() {
       return 'HTTP 403 Forbidden';
     });
 
-    // 4. Student CRUD own report + verify other students' phone numbers are masked
+    // [4] Student CRUD own report + PII masking on other students' reports
     await runTest(4, 'Student CRUD own report & PII masking on other students reports', async () => {
       assert(studentToken, 'Student token tidak tersedia');
 
-      // Fetch categories so we pick a valid id_kategori
       const katRes = await apiReq('/api/kategori', { token: studentToken });
       assert(katRes.status === 200 && Array.isArray(katRes.json?.data) && katRes.json.data.length > 0, 'Gagal memuat kategori');
-      const validKatId = katRes.json.data[0].id_kategori;
+      validKategoriId = katRes.json.data[0].id_kategori;
 
-      // CREATE
       const uniqueTitle = `[SMOKE-TEST] Flashdisk Verifikasi ${Date.now()}`;
       const createRes = await apiReq('/api/items', {
         method: 'POST',
         token: studentToken,
         body: {
           tipe: 'Hilang',
-          id_kategori: validKatId,
+          id_kategori: validKategoriId,
           nama_barang: uniqueTitle,
           tanggal: todayISO(),
           gedung: 'Gedung Utama',
@@ -172,7 +178,6 @@ async function main() {
       createdItemId = createRes.json.data.id_laporan;
       assert(createdItemId > 0, 'id_laporan baru tidak valid');
 
-      // READ list & check masking on OTHER students' reports
       const listRes = await apiReq('/api/items', { token: studentToken });
       assert(listRes.status === 200 && Array.isArray(listRes.json?.data), 'Read GET /api/items gagal');
       const ownFound = listRes.json.data.find((r) => r.id_laporan === createdItemId);
@@ -185,28 +190,18 @@ async function main() {
       assert(otherItems.length > 0, 'Tidak ada laporan mahasiswa lain yang ter-masking pada GET /api/items');
       for (const other of otherItems) {
         const contactVal = String(other.kontak || '');
-        assert(
-          /[•*]/.test(contactVal) || contactVal === '-',
-          `Nomor kontak laporan #${other.id_laporan} tidak disamarkan: ${contactVal}`
-        );
-        assert(
-          !/^\+?(?:62|0)\d{8,}$/.test(contactVal.replace(/[\s-]/g, '')),
-          `Nomor HP mentah masih terlihat pada laporan #${other.id_laporan}: ${contactVal}`
-        );
-        assert(
-          other.pelapor?.nim === '••••••••••',
-          `NIM pelapor lain pada laporan #${other.id_laporan} bocor: ${other.pelapor?.nim}`
-        );
+        assert(/[•*]/.test(contactVal) || contactVal === '-', `Nomor kontak laporan #${other.id_laporan} tidak disamarkan: ${contactVal}`);
+        assert(!/^\+?(?:62|0)\d{8,}$/.test(contactVal.replace(/[\s-]/g, '')), `Nomor HP mentah bocor pada laporan #${other.id_laporan}: ${contactVal}`);
+        assert(other.pelapor?.nim === '••••••••••', `NIM pelapor lain pada laporan #${other.id_laporan} bocor: ${other.pelapor?.nim}`);
       }
 
-      // UPDATE own report
       const updatedTitle = `${uniqueTitle} (Updated)`;
       const updateRes = await apiReq(`/api/items/${createdItemId}`, {
         method: 'PUT',
         token: studentToken,
         body: {
           tipe: 'Hilang',
-          id_kategori: validKatId,
+          id_kategori: validKategoriId,
           nama_barang: updatedTitle,
           tanggal: todayISO(),
           gedung: 'Techno',
@@ -218,7 +213,6 @@ async function main() {
       assert(updateRes.status === 200 && updateRes.json?.ok, `Update gagal (HTTP ${updateRes.status}: ${updateRes.json?.message || ''})`);
       assert(updateRes.json.data.nama_barang === updatedTitle, 'Nama barang hasil update tidak berubah');
 
-      // DELETE own report
       const delRes = await apiReq(`/api/items/${createdItemId}`, {
         method: 'DELETE',
         token: studentToken,
@@ -229,7 +223,7 @@ async function main() {
       return `CRUD OK · ${otherItems.length} laporan lain ter-masking`;
     });
 
-    // 5. Admin login (security@polibatam.ac.id / admin123)
+    // [5] Admin login (security@polibatam.ac.id / admin123)
     await runTest(5, 'Admin login (security@polibatam.ac.id / admin123) succeeds', async () => {
       const res = await apiReq('/api/auth/login', {
         method: 'POST',
@@ -245,7 +239,7 @@ async function main() {
       return `${user.nama} (${user.email})`;
     });
 
-    // 6. Admin CRUD Master Kategori + FK delete protection (400)
+    // [6] Admin CRUD Master Kategori + FK delete protection (HTTP 400)
     await runTest(6, 'Admin CRUD Master Kategori & FK delete protection (HTTP 400)', async () => {
       assert(adminToken, 'Admin token tidak tersedia');
 
@@ -257,7 +251,6 @@ async function main() {
       });
       assert(createRes.status === 201 && createRes.json?.ok, `Create kategori gagal (HTTP ${createRes.status})`);
       createdKategoriId = createRes.json.data.id_kategori;
-      assert(createdKategoriId > 0, 'id_kategori baru tidak valid');
 
       const editRes = await apiReq(`/api/kategori/${createdKategoriId}`, {
         method: 'PUT',
@@ -273,10 +266,9 @@ async function main() {
       assert(delRes.status === 200 && delRes.json?.ok, `Delete kategori temp gagal (HTTP ${delRes.status})`);
       createdKategoriId = null;
 
-      // Verify FK delete protection on a category currently used by reports
       const listRes = await apiReq('/api/kategori', { token: adminToken });
       const inUse = (listRes.json?.data || []).find((k) => Number(k.jumlah_laporan || 0) > 0);
-      assert(inUse, 'Tidak menemukan kategori yang sedang dipakai laporan untuk uji FK');
+      assert(inUse, 'Tidak menemukan kategori terpakai untuk uji FK');
       const fkRes = await apiReq(`/api/kategori/${inUse.id_kategori}`, {
         method: 'DELETE',
         token: adminToken,
@@ -286,7 +278,7 @@ async function main() {
       return `Temp CRUD OK · FK guard 400 pada "${inUse.nama_kategori}"`;
     });
 
-    // 7. Admin GET /api/rekap matches laporan_barang totals
+    // [7] Admin GET /api/rekap matches laporan_barang counts
     await runTest(7, 'Admin GET /api/rekap matches actual laporan_barang counts', async () => {
       assert(adminToken, 'Admin token tidak tersedia');
       const [rekapRes, itemsRes] = await Promise.all([
@@ -299,39 +291,114 @@ async function main() {
       const rekap = rekapRes.json.data;
       const items = itemsRes.json.data;
 
-      const expectedTotal = items.length;
-      const expectedHilang = items.filter((r) => r.tipe === 'Hilang').length;
-      const expectedDitemukan = items.filter((r) => r.tipe === 'Ditemukan').length;
-      const expectedAktif = items.filter((r) => r.status === 'Aktif').length;
-      const expectedCocok = items.filter((r) => r.status === 'Cocok/Ditemukan').length;
-      const expectedDikembalikan = items.filter((r) => r.status === 'Dikembalikan').length;
-      const expectedDitutup = items.filter((r) => r.status === 'Ditutup').length;
-      const statusSum = rekap.aktif + rekap.cocok + rekap.dikembalikan + rekap.ditutup;
-
-      assert(rekap.total === expectedTotal, `total mismatch: rekap=${rekap.total} vs items=${expectedTotal}`);
-      assert(rekap.hilang === expectedHilang, `hilang mismatch: ${rekap.hilang} vs ${expectedHilang}`);
-      assert(rekap.ditemukan === expectedDitemukan, `ditemukan mismatch: ${rekap.ditemukan} vs ${expectedDitemukan}`);
-      assert(rekap.aktif === expectedAktif, `aktif mismatch: ${rekap.aktif} vs ${expectedAktif}`);
-      assert(rekap.cocok === expectedCocok, `cocok mismatch: ${rekap.cocok} vs ${expectedCocok}`);
-      assert(rekap.dikembalikan === expectedDikembalikan, `dikembalikan mismatch: ${rekap.dikembalikan} vs ${expectedDikembalikan}`);
-      assert(rekap.ditutup === expectedDitutup, `ditutup mismatch: ${rekap.ditutup} vs ${expectedDitutup}`);
-      assert(statusSum === rekap.total, `status sum (${statusSum}) !== total (${rekap.total})`);
+      assert(rekap.total === items.length, `total mismatch: rekap=${rekap.total} vs items=${items.length}`);
+      assert(rekap.hilang === items.filter((r) => r.tipe === 'Hilang').length, 'hilang mismatch');
+      assert(rekap.ditemukan === items.filter((r) => r.tipe === 'Ditemukan').length, 'ditemukan mismatch');
+      assert(rekap.aktif === items.filter((r) => r.status === 'Aktif').length, 'aktif mismatch');
+      assert(rekap.cocok === items.filter((r) => r.status === 'Cocok/Ditemukan').length, 'cocok mismatch');
+      assert(rekap.dikembalikan === items.filter((r) => r.status === 'Dikembalikan').length, 'dikembalikan mismatch');
+      assert(rekap.ditutup === items.filter((r) => r.status === 'Ditutup').length, 'ditutup mismatch');
+      assert(rekap.aktif + rekap.cocok + rekap.dikembalikan + rekap.ditutup === rekap.total, 'status sum !== total');
 
       return `total=${rekap.total} (Hilang=${rekap.hilang}, Ditemukan=${rekap.ditemukan}, Dikembalikan=${rekap.dikembalikan})`;
     });
+
+    // [8] Malformed ID (GET /api/items/abc) -> 400 Bad Request
+    await runTest(8, 'Malformed route ID GET /api/items/abc returns 400 Bad Request', async () => {
+      assert(studentToken, 'Student token tidak tersedia');
+      const res = await apiReq('/api/items/abc', { token: studentToken });
+      assert(res.status === 400 && res.json?.ok === false, `Expected 400, got ${res.status}`);
+      const negRes = await apiReq('/api/items/-5', { token: studentToken });
+      assert(negRes.status === 400 && negRes.json?.ok === false, `Expected 400 on negative ID, got ${negRes.status}`);
+      return `HTTP 400 ("${res.json.message}")`;
+    });
+
+    // [9] Duplicate registration -> 409 Conflict cleanly (never 500)
+    await runTest(9, 'Duplicate registration returns 409 Conflict cleanly', async () => {
+      const res = await apiReq('/api/auth/register', {
+        method: 'POST',
+        body: {
+          nama: 'Yusuf Fauzi',
+          nim: '33126057',
+          nohp: '081277665544',
+          email: 'yusuf.fauzi@students.polibatam.ac.id',
+          password: 'password123',
+        },
+      });
+      assert(res.status === 409 && res.json?.ok === false, `Expected 409 Conflict, got ${res.status}: ${res.json?.message || ''}`);
+      return `HTTP 409 Conflict`;
+    });
+
+    // [10] Student attempting to claim their own report -> 400 Bad Request
+    await runTest(10, 'Student claiming own report returns 400 Bad Request', async () => {
+      assert(studentToken && studentUser, 'Student session tidak tersedia');
+      const itemsRes = await apiReq('/api/items', { token: studentToken });
+      const ownActive = (itemsRes.json?.data || []).find(
+        (r) => r.id_pelapor === studentUser.id_pelapor && r.status !== 'Dikembalikan' && r.status !== 'Ditutup'
+      );
+      assert(ownActive, 'Tidak menemukan laporan aktif milik Yusuf Fauzi untuk uji self-claim');
+
+      const claimRes = await apiReq('/api/claims', {
+        method: 'POST',
+        token: studentToken,
+        body: {
+          id_laporan: ownActive.id_laporan,
+          jawaban: JSON.stringify([
+            { pertanyaan: 'Ciri khusus?', jawaban: 'Uji blokir klaim laporan milik sendiri' },
+          ]),
+        },
+      });
+      assert(claimRes.status === 400 && claimRes.json?.ok === false, `Expected 400 self-claim guard, got ${claimRes.status}`);
+      return `HTTP 400 pada #${ownActive.kode_laporan}`;
+    });
+
+    // [11] Invalid/fake image upload (plain text disguised as .jpg) -> 400 Bad Request + zero leftover file
+    await runTest(11, 'Fake image upload (text disguised as .jpg) rejected via magic bytes (400)', async () => {
+      assert(studentToken, 'Student token tidak tersedia');
+      const beforeFiles = new Set(fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : []);
+
+      const fd = new FormData();
+      fd.set('tipe', 'Hilang');
+      fd.set('id_kategori', String(validKategoriId));
+      fd.set('nama_barang', 'Fake Upload Test Item');
+      fd.set('tanggal', todayISO());
+      fd.set('gedung', 'Gedung Utama');
+      fd.set('lokasi', 'Lobby Utama');
+      fd.set('ciri', 'Pengujian magic-byte upload dengan file teks disamarkan');
+      fd.set('kontak', '081234567890');
+      const fakeJpg = new Blob(['<html><script>alert("xss")</script></html>'], { type: 'image/jpeg' });
+      fd.set('foto', fakeJpg, 'fake-payload.jpg');
+
+      const res = await apiReq('/api/items', {
+        method: 'POST',
+        token: studentToken,
+        formData: fd,
+      });
+      assert(res.status === 400 && res.json?.ok === false, `Expected 400 magic-byte rejection, got ${res.status}`);
+
+      const afterFiles = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : [];
+      const leaked = afterFiles.filter((f) => !beforeFiles.has(f));
+      assert(leaked.length === 0, `File palsu tidak terhapus dari uploads/: ${leaked.join(', ')}`);
+
+      return `HTTP 400 ("${res.json.message}") · 0 file tersisa`;
+    });
+
+    // [12] Clean up temporary artifacts & verify all 22 demo records remain intact
+    await runTest(12, 'Cleanup verified & all 22 demo records intact', async () => {
+      const cleaned = await cleanupTempRecords();
+      const itemsRes = await apiReq('/api/items', { token: adminToken });
+      assert(itemsRes.status === 200 && Array.isArray(itemsRes.json?.data), 'Gagal membaca jumlah laporan akhir');
+      const count = itemsRes.json.data.length;
+      assert(count === 22, `Expected 22 demo records intact, found ${count} (jalankan "npm run reset-db" jika perlu reset seed)`);
+      return `${count} laporan demo bersih${cleaned.length ? ` (dibersihkan: ${cleaned.join(', ')})` : ''}`;
+    });
   } finally {
-    // 8. Guaranteed cleanup of any leftover temporary test records
-    const cleaned = await cleanupTempRecords();
-    if (cleaned.length > 0) {
-      console.log(`  INFO  Cleanup fallback menghapus: ${cleaned.join(', ')}`);
-    } else {
-      console.log('  PASS  [8] Cleanup verified — dataset demo bersih tanpa sisa data uji');
-    }
+    await cleanupTempRecords();
   }
 
   const passed = results.filter((r) => r.ok).length;
   const failed = results.length - passed;
-  console.log(`\nRingkasan Verifikasi: ${passed}/${results.length} PASS, ${failed} FAIL\n`);
+  console.log(`\nRingkasan Verifikasi Akhir: ${passed}/${results.length} PASS, ${failed} FAIL\n`);
   process.exit(failed > 0 ? 1 : 0);
 }
 

@@ -317,10 +317,15 @@ export function renderDiscoveryFeed(state) {
           <header class="catalog-header-bar">
             <div class="catalog-header-bar__row">
               <div class="catalog-header-bar__left">
-                <h1 class="catalog-header-bar__title" data-feed-title>${TAB_TITLE[statusTab] || 'Semua Laporan'}</h1>
-                <span class="catalog-stat-pill font-mono-id" data-feed-stats>
-                  <strong class="text-ink">${totalAktif}</strong> aktif · <strong class="text-ink">${totalKembali}</strong> kembali
-                </span>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="catalog-header-bar__title" data-feed-title>${TAB_TITLE[statusTab] || 'Semua Laporan'}</h1>
+                    <span class="catalog-stat-pill font-mono-id" data-feed-stats>
+                      <strong class="text-ink">${totalAktif}</strong> aktif · <strong class="text-ink">${totalKembali}</strong> kembali
+                    </span>
+                  </div>
+                  <p class="catalog-header-bar__sub">Jelajahi laporan barang hilang dan temuan terverifikasi di seluruh gedung Polibatam.</p>
+                </div>
               </div>
 
               <div class="catalog-header-bar__right">

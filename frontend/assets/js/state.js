@@ -210,7 +210,6 @@ export const PAGE_HASH = {
   dashboard: '#/laporan-saya',
   settings: '#/pengaturan',
   admin: '#/admin',
-  board: '#/komponen',
 };
 
 export function pageFromHash(hash) {
@@ -219,7 +218,6 @@ export function pageFromHash(hash) {
   if (clean === '#/laporan-saya') return 'dashboard';
   if (clean === '#/pengaturan') return 'settings';
   if (clean === '#/admin') return 'admin';
-  if (clean === '#/komponen') return 'board';
   return 'discovery';
 }
 

@@ -52,19 +52,19 @@ export function updateTopProgressBar(el, active) {
 
 /* ==================== STATUS BADGES ==================== */
 export function renderTipeBadge(tipe) {
-  const tone = tipe === 'Hilang' ? 'badge-rose' : 'badge-green';
+  const tone = tipe === 'Hilang' ? 'badge-tipe--hilang' : 'badge-tipe--ditemukan';
   return `<span class="badge-status ${tone}">${escHtml(tipe)}</span>`;
 }
 
 export function renderCaseStatusBadge(status) {
   const tone =
     status === 'Dikembalikan'
-      ? 'badge-green'
+      ? 'badge-status--dikembalikan'
       : status === 'Cocok/Ditemukan'
-        ? 'badge-amber'
+        ? 'badge-status--cocok'
         : status === 'Ditutup'
-          ? 'badge-closed'
-          : 'badge-neutral';
+          ? 'badge-status--ditutup'
+          : 'badge-status--aktif';
   return `<span class="badge-status ${tone}">${escHtml(status || 'Aktif')}</span>`;
 }
 

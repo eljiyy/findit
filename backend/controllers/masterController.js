@@ -1,6 +1,6 @@
 import pool from '../config/db.js';
 import { resetDemoDatabaseFromSql } from '../database/resetDemoDb.js';
-import { isValidKontak, sanitizeText } from '../utils/validator.js';
+import { isValidKontak, parsePositiveInt, sanitizeText } from '../utils/validator.js';
 
 const BUILDINGS = ['Gedung Utama', 'Techno', 'TA', 'RTF', 'Area Lainnya'];
 const CLAY_KEYS = new Set(['all', 'electronics', 'idcard', 'wallet', 'keys', 'tumbler', 'backpack', 'other']);
@@ -39,7 +39,7 @@ export async function createKategori(req, res, next) {
       [clean.toLowerCase()]
     );
     if (dup.length > 0) {
-      return res.status(409).json({ ok: false, message: `Kategori "${clean}" sudah terdaftar.` });
+      return res.status(409).json({ ok: false, message: `Nama kategori "${clean}" sudah ada.` });
     }
 
     const [ins] = await pool.query('INSERT INTO kategori_barang (nama_kategori, clay_key) VALUES (?, ?)', [
@@ -52,15 +52,18 @@ export async function createKategori(req, res, next) {
       data: { id_kategori: ins.insertId, nama_kategori: clean, clay_key: clayKey, jumlah_laporan: 0 },
     });
   } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'Nama kategori sudah ada.' });
+    }
     return next(err);
   }
 }
 
 export async function updateKategori(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID kategori tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const clean = sanitizeText(req.body.nama_kategori, 50);
     const clayKey = req.body.clay_key && CLAY_KEYS.has(req.body.clay_key) ? req.body.clay_key : null;
@@ -88,15 +91,18 @@ export async function updateKategori(req, res, next) {
     }
     return res.json({ ok: true, message: 'Kategori berhasil diperbarui.' });
   } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'Nama kategori sudah ada.' });
+    }
     return next(err);
   }
 }
 
 export async function deleteKategori(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID kategori tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const [[usage]] = await pool.query('SELECT COUNT(*) AS total FROM laporan_barang WHERE id_kategori = ?', [id]);
     const total = Number(usage?.total || 0);
@@ -178,15 +184,18 @@ export async function createPelapor(req, res, next) {
       data: { id_pelapor: ins.insertId, nama, nim, kontak, jumlah_laporan: 0 },
     });
   } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'NIM pelapor sudah terdaftar.' });
+    }
     return next(err);
   }
 }
 
 export async function updatePelapor(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID pelapor tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const nama = sanitizeText(req.body.nama, 120);
     const nim = sanitizeText(req.body.nim, 30);
@@ -227,15 +236,18 @@ export async function updatePelapor(req, res, next) {
     }
     return res.json({ ok: true, message: 'Data pelapor berhasil diperbarui.' });
   } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'NIM pelapor sudah terdaftar.' });
+    }
     return next(err);
   }
 }
 
 export async function deletePelapor(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID pelapor tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const [[usage]] = await pool.query('SELECT COUNT(*) AS total FROM laporan_barang WHERE id_pelapor = ?', [id]);
     const total = Number(usage?.total || 0);

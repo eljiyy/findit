@@ -20,7 +20,6 @@ import { renderTopProgressBar, updateTopProgressBar } from './ui.js';
 import { bindAccountSettings, renderAccountSettings, resetSettingsDraft } from './views/accountSettings.js';
 import { bindAdminWorkspace, renderAdminWorkspace } from './views/adminWorkspace.js';
 import { bindClaimStatusBar, renderClaimStatusBar } from './views/claimStatusBar.js';
-import { bindComponentBoard, renderComponentBoard } from './views/componentBoard.js';
 import { bindDiscoveryFeed, patchDiscoveryFeed, renderDiscoveryFeed } from './views/discoveryFeed.js';
 import { bindItemDetailDrawer, renderItemDetailDrawer, resetDrawerDraft } from './views/itemDetailDrawer.js';
 import {
@@ -33,7 +32,11 @@ import {
 } from './views/modals.js';
 import { bindNavbar, renderNavbar } from './views/navbar.js';
 import { bindReportComposer, renderReportComposer, resetComposerDraft } from './views/reportComposer.js';
-import { bindStudentDashboard, renderStudentDashboard } from './views/studentDashboard.js';
+import {
+  bindStudentDashboard,
+  renderStudentDashboard,
+  setStudentDashboardTab,
+} from './views/studentDashboard.js';
 
 const appEl = document.getElementById('app');
 appEl.innerHTML = `
@@ -56,10 +59,11 @@ let lastRenderedLayout = null;
 let filterTimer = null;
 let filterRequestSeq = 0;
 
-function redirectToLogin() {
+function redirectToLogin(reason = '') {
   resetSettingsDraft();
   clearSessionStorage();
-  window.location.replace('login.html');
+  const suffix = reason ? `?reason=${encodeURIComponent(reason)}` : '';
+  window.location.replace(`login.html${suffix}`);
 }
 
 function renderProgress() {
@@ -524,17 +528,16 @@ function handleResetDemoData() {
 function renderFooter(s) {
   const showStudentBar =
     s.session?.role === 'mahasiswa' &&
-    s.claims.some((c) => c.nim === s.session.nim) &&
+    s.claims.some((c) => c.nim === s.session.nim && (c.status || 'Menunggu') === 'Menunggu') &&
     (s.activePage === 'discovery' || s.activePage === 'daftar');
 
   return `
     <footer class="no-print site-footer ${showStudentBar ? 'site-footer--inset' : ''}">
       <div class="page-container site-footer__inner">
         <p>
-          <strong class="font-display text-ink">FindIt Polibatam</strong> · Yusuf Fauzi | Fitra Luqmanul Safa · Politeknik Negeri Batam
+          <strong class="font-display text-ink">FindIt Polibatam</strong> · Portal Lost &amp; Found Kampus · Politeknik Negeri Batam
         </p>
         <div class="flex flex-wrap items-center gap-4">
-          <button type="button" data-footer-board class="footer-subtle-link">Component Board</button>
           <p class="meta-mono">
             Masuk sebagai <span class="text-ink">${s.session?.role === 'admin' ? 'Petugas Pos Keamanan' : `Mahasiswa (${s.session?.nim || '-'})`}</span>
           </p>
@@ -573,12 +576,6 @@ const discoveryHandlers = {
     store.emit({ drawerOnly: true });
   },
   onOpenReport: () => openComposer(null),
-  onOpenBoard: () => {
-    store.state.activePage = 'board';
-    store.syncHash('board');
-    window.scrollTo({ top: 0 });
-    store.emit({ all: true });
-  },
 };
 
 const adminHandlers = {
@@ -636,8 +633,8 @@ function renderPageSlot(s, changed) {
         onNavigate: handleNavigate,
         onStatusTab: handleStatusTab,
         onOpenClaims: () => {
-          s.claimsExpanded = true;
-          store.emit({ claimsBarOnly: true });
+          setStudentDashboardTab('klaim');
+          handleNavigate('dashboard');
         },
         onLogout: handleLogout,
         onOpenReport: () => openComposer(null),
@@ -654,12 +651,10 @@ function renderPageSlot(s, changed) {
     if (barSlot) {
       barSlot.innerHTML = renderClaimStatusBar(s);
       bindClaimStatusBar(barSlot, s, {
-        onToggle: () => {
-          s.claimsExpanded = !s.claimsExpanded;
-          store.emit({ claimsBarOnly: true });
+        onOpenMyClaims: () => {
+          setStudentDashboardTab('klaim');
+          handleNavigate('dashboard');
         },
-        onOpenReport: discoveryHandlers.onInspect,
-        onNotify: (msg, type) => store.notify(msg, type),
       });
       return;
     }
@@ -672,9 +667,6 @@ function renderPageSlot(s, changed) {
   } else if (s.activePage === 'lapor') {
     lastRenderedLayout = 'lapor';
     mainHtml = renderReportComposer(s);
-  } else if (s.activePage === 'board') {
-    lastRenderedLayout = 'board';
-    mainHtml = renderComponentBoard(s);
   } else if (s.activePage === 'dashboard' && s.session) {
     lastRenderedLayout = 'dashboard';
     mainHtml = renderStudentDashboard(s);
@@ -697,15 +689,8 @@ function renderPageSlot(s, changed) {
     onNavigate: handleNavigate,
     onStatusTab: handleStatusTab,
     onOpenClaims: () => {
-      if (s.activePage !== 'discovery' && s.activePage !== 'daftar') {
-        s.activePage = 'discovery';
-        store.syncHash('discovery');
-        s.claimsExpanded = true;
-        store.emit({ all: true });
-      } else {
-        s.claimsExpanded = !s.claimsExpanded || true;
-        store.emit({ claimsBarOnly: true });
-      }
+      setStudentDashboardTab('klaim');
+      handleNavigate('dashboard');
     },
     onLogout: handleLogout,
     onOpenReport: () => {
@@ -722,11 +707,6 @@ function renderPageSlot(s, changed) {
       onCancel: leaveComposer,
       onSubmit: handleReportSubmit,
       onRequireLogin: redirectToLogin,
-    });
-  } else if (s.activePage === 'board') {
-    bindComponentBoard(mainEl, s, {
-      onBack: () => handleNavigate('discovery'),
-      onInspect: discoveryHandlers.onInspect,
     });
   } else if (s.activePage === 'dashboard' && s.session) {
     bindStudentDashboard(mainEl, s, {
@@ -748,20 +728,13 @@ function renderPageSlot(s, changed) {
     bindDiscoveryFeed(mainEl, s, discoveryHandlers);
   }
 
-  const footerBoardBtn = slotPage.querySelector('[data-footer-board]');
-  if (footerBoardBtn) {
-    footerBoardBtn.addEventListener('click', () => discoveryHandlers.onOpenBoard());
-  }
-
   const barSlot = slotPage.querySelector('#slot-claim-bar');
   if (barSlot) {
     bindClaimStatusBar(barSlot, s, {
-      onToggle: () => {
-        s.claimsExpanded = !s.claimsExpanded;
-        store.emit({ claimsBarOnly: true });
+      onOpenMyClaims: () => {
+        setStudentDashboardTab('klaim');
+        handleNavigate('dashboard');
       },
-      onOpenReport: discoveryHandlers.onInspect,
-      onNotify: (msg, type) => store.notify(msg, type),
     });
   }
 }
@@ -775,6 +748,11 @@ function renderDrawerSlot(s) {
     },
     onEdit: (r) => openComposer(r),
     onRequestDelete: requestDeleteReport,
+    onOpenAdmin: () => {
+      s.inspectId = null;
+      store.emit({ drawerOnly: true });
+      handleNavigate('admin');
+    },
     onUpdateVerifikasi: handleUpdateVerifikasi,
     onSubmitClaim: handleSubmitClaim,
     onClaimAction: handleDrawerClaimAction,
@@ -837,7 +815,7 @@ onApiLoadingChange((active) => {
 });
 
 onUnauthorized(() => {
-  redirectToLogin();
+  redirectToLogin('session_expired');
 });
 
 window.addEventListener('hashchange', () => {

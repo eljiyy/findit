@@ -251,7 +251,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .secondary-btn:hover:not(:disabled) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border-color: rgba(26, 26, 25, 0.22);
 }
 
@@ -323,7 +323,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .icon-btn:hover {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .icon-btn-hairline:hover {
@@ -369,7 +369,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .secondary-btn[data-state='hover'] {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border-color: var(--ink);
 }
 
@@ -412,7 +412,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .badge-neutral {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--ink);
   border-color: var(--border-hairline);
 }
@@ -565,7 +565,7 @@ h1, h2, h3, h4, .font-display {
 
 .navbar-nav-link:hover:not(.is-active) {
   color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .navbar-nav-link:active {
@@ -758,7 +758,7 @@ h1, h2, h3, h4, .font-display {
 
 .account-menu-item:hover,
 .account-menu-item.is-active {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .account-menu-item.is-active {
@@ -803,7 +803,7 @@ h1, h2, h3, h4, .font-display {
 .status-tabs {
   border-radius: var(--radius-full);
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   padding: 3px;
   height: 36px;
   align-items: center;
@@ -898,7 +898,7 @@ h1, h2, h3, h4, .font-display {
   gap: 5px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   padding: 0 12px;
   font-size: 12px;
   color: var(--ink);
@@ -1321,7 +1321,7 @@ h1, h2, h3, h4, .font-display {
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   font-size: 11px;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -1358,7 +1358,7 @@ h1, h2, h3, h4, .font-display {
 
 .active-filter-pill:hover {
   border-color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .catalog-count-label {
@@ -1383,7 +1383,7 @@ h1, h2, h3, h4, .font-display {
 
 .catalog-filter-btn:hover {
   border-color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .catalog-filter-btn.has-active {
@@ -1458,7 +1458,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .search-clear-btn:hover {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .search-clear-btn:active {
@@ -1604,7 +1604,7 @@ h1, h2, h3, h4, .font-display {
   height: 150px;
   overflow: hidden;
   border-radius: 12px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   margin: 0;
   flex-shrink: 0;
 }
@@ -1707,7 +1707,7 @@ h1, h2, h3, h4, .font-display {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1854,7 +1854,7 @@ h1, h2, h3, h4, .font-display {
   justify-content: center;
   border-radius: var(--radius-full);
   border: 1px solid rgba(26, 26, 25, 0.12);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--ink);
   transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 140ms ease;
 }
@@ -1876,8 +1876,8 @@ h1, h2, h3, h4, .font-display {
 }
 
 .skeleton {
-  background-color: var(--bg-surface);
-  background-image: linear-gradient(90deg, var(--bg-surface) 0%, var(--bg-skeleton-mid) 45%, var(--bg-surface) 90%);
+  background-color: var(--bg-subtle);
+  background-image: linear-gradient(90deg, var(--bg-subtle) 0%, var(--bg-skeleton-mid) 45%, var(--bg-subtle) 90%);
   background-size: 300% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
 }
@@ -2122,7 +2122,7 @@ h1, h2, h3, h4, .font-display {
   overflow: hidden;
   border-radius: 6px;
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2338,7 +2338,7 @@ h1, h2, h3, h4, .font-display {
   justify-content: space-between;
   gap: 1.5rem;
   padding: 1.5rem;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 @media (min-width: 768px) {
@@ -2431,7 +2431,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .role-switcher__btn:hover:not(.is-active) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .role-switcher__btn.is-active {
@@ -2654,7 +2654,7 @@ h1, h2, h3, h4, .font-display {
 
 .triage__queue-btn.is-active {
   border-left-color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .triage__detail-split {
@@ -2897,7 +2897,7 @@ h1, h2, h3, h4, .font-display {
 .text-rose { color: var(--rose-800); }
 .text-rose-err { color: var(--rose-700); }
 .bg-canvas { background-color: var(--bg-canvas); }
-.bg-surface { background-color: var(--bg-surface); }
+.bg-surface { background-color: var(--bg-subtle); }
 .bg-hairline { background-color: var(--border-hairline); }
 
 .text-xs { font-size: 0.75rem; line-height: 1rem; }
@@ -3054,7 +3054,7 @@ h1, h2, h3, h4, .font-display {
   aspect-ratio: 16 / 10;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   object-fit: cover;
 }
 
@@ -3433,7 +3433,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .pass-eye-btn:hover {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .empty-thumb {
@@ -3526,7 +3526,7 @@ h1, h2, h3, h4, .font-display {
   gap: 0.5rem;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   padding: 0 0.875rem;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -3781,43 +3781,7 @@ html[data-bg-preset='midnight-espresso'] body {
   background-size: 100% 100%, 20px 20px;
 }
 
-/* Dark Mode Palette (Midnight Espresso & dark custom colors) */
-html[data-theme-mode='dark'] {
-  color-scheme: dark;
-  --bg-canvas: #1D1A19;
-  --bg-parchment: #181615;
-  --bg-surface: #2B2724;
-  --bg-surface-hover: #342F2B;
-  --bg-skeleton-mid: #322D29;
-  --ink: #FAF7F2;
-  --ink-muted: #B8B2A9;
-  --ink-placeholder: rgba(250, 247, 242, 0.46);
-  --border-hairline: #332E2B;
-  --border-card: #3A3430;
-  --border-field: #615A52;
-  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.34);
-
-  /* High-contrast dark semantic status tokens (WCAG AA >= 5.5:1) */
-  --emerald-50: #0E241D;
-  --emerald-100: #132F25;
-  --emerald-200: #1F5140;
-  --emerald-300: #34D399;
-  --emerald-700: #10B981;
-  --emerald-800: #6EE7B7;
-  --emerald-950: #D1FAE5;
-
-  --amber-100: #332410;
-  --amber-200: #593E1A;
-  --amber-800: #FCD34D;
-
-  --rose-50: #291218;
-  --rose-100: #35161E;
-  --rose-200: #5E2332;
-  --rose-300: #FB7185;
-  --rose-700: #FB7185;
-  --rose-800: #FDA4AF;
-  --rose-950: #FFE4E6;
-}
+/* Dark Mode surface tokens are centralized in tokens.css (html[data-theme='dark'], html[data-theme-mode='dark']) */
 
 /* Frosted header & section containers over photo wallpapers for 100% legibility */
 .modal-success-pill {
@@ -4296,11 +4260,11 @@ html[data-theme-mode='dark'] .field-input--readonly {
 }
 
 .settings-nav-btn:hover:not(.is-active) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .settings-nav-btn.is-active {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--accent-clay);
 }
 
@@ -4426,7 +4390,7 @@ html[data-theme-mode='dark'] .field-input--readonly {
 
 .settings-avatar-trigger:hover {
   border-color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 html[data-theme-mode='dark'] .settings-avatar-trigger {
@@ -4456,7 +4420,7 @@ html[data-theme-mode='dark'] .settings-avatar-trigger {
 }
 
 .field-input--readonly {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--ink-muted);
   cursor: not-allowed;
 }
@@ -4983,7 +4947,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
 .admin-utility-btn:hover {
   border-color: var(--ink);
   color: var(--ink);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 /* Unified Horizontal Stat Bar (4-up desktop, 2x2 mobile) */
@@ -5141,7 +5105,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
 }
 
 .admin-icon-btn:hover {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border-color: var(--border-card);
   color: var(--ink);
 }
@@ -5210,7 +5174,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   width: 48px;
   height: 48px;
   border-radius: 999px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--ink-muted);
   margin-bottom: 14px;
 }
@@ -5279,11 +5243,11 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
 }
 
 .admin-queue-item:hover:not(.is-active) {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .admin-queue-item.is-active {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border-color: var(--border-card);
   box-shadow: inset 3px 0 0 var(--accent-clay);
 }
@@ -5347,7 +5311,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   border-radius: 12px;
   object-fit: cover;
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   display: block;
 }
 
@@ -5380,7 +5344,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   color: var(--ink-muted);
 }
@@ -5514,11 +5478,11 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
 }
 
 .admin-check-pill:hover {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
 }
 
 .admin-check-pill.is-checked {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border-color: var(--ink);
 }
 
@@ -5670,7 +5634,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   border-radius: 9px;
   object-fit: cover;
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   flex-shrink: 0;
 }
 
@@ -5691,7 +5655,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   padding: 0 26px 0 10px;
   border-radius: 8px;
   border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 500;
@@ -5734,7 +5698,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
 }
 
@@ -5899,7 +5863,7 @@ html[data-theme-mode='dark'] :is(input, select, textarea)[aria-invalid='true'] {
 .admin-ratio-bar {
   height: 6px;
   border-radius: 999px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   overflow: hidden;
 }
 
@@ -6115,4 +6079,262 @@ html[data-theme-mode='dark'][data-bg-preset='custom-image'] .admin-tabs {
     flex: 1;
     min-width: 135px;
   }
+}
+
+/* ==========================================================================
+   Grand Finalization Pass — 60-30-10 Semantic Badges, Focus A11y & Polish
+   ========================================================================== */
+
+/* Keyboard Accessibility — crisp focal ring */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Distinct Semantic Badges for PRO-13 Types & 4 Statuses (Light + Dark via tokens.css) */
+.badge-tipe--hilang {
+  color: var(--tipe-hilang-text);
+  background-color: var(--tipe-hilang-bg);
+  border-color: var(--tipe-hilang-border);
+}
+
+.badge-tipe--ditemukan {
+  color: var(--tipe-ditemukan-text);
+  background-color: var(--tipe-ditemukan-bg);
+  border-color: var(--tipe-ditemukan-border);
+}
+
+.badge-status--aktif {
+  color: var(--status-aktif-text);
+  background-color: var(--status-aktif-bg);
+  border-color: var(--status-aktif-border);
+}
+
+.badge-status--cocok {
+  color: var(--status-cocok-text);
+  background-color: var(--status-cocok-bg);
+  border-color: var(--status-cocok-border);
+}
+
+.badge-status--dikembalikan {
+  color: var(--status-dikembalikan-text);
+  background-color: var(--status-dikembalikan-bg);
+  border-color: var(--status-dikembalikan-border);
+}
+
+.badge-status--ditutup {
+  color: var(--status-ditutup-text);
+  background-color: var(--status-ditutup-bg);
+  border-color: var(--status-ditutup-border);
+}
+
+.badge-rose {
+  color: var(--status-danger-text);
+  background-color: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+}
+
+.badge-green {
+  color: var(--status-dikembalikan-text);
+  background-color: var(--status-dikembalikan-bg);
+  border-color: var(--status-dikembalikan-border);
+}
+
+.badge-amber {
+  color: var(--status-aktif-text);
+  background-color: var(--status-aktif-bg);
+  border-color: var(--status-aktif-border);
+}
+
+.badge-closed {
+  color: var(--status-ditutup-text);
+  background-color: var(--status-ditutup-bg);
+  border-color: var(--status-ditutup-border);
+}
+
+/* Crisp 1-line Contextual Subtitles */
+.catalog-header-bar__sub {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  margin: 4px 0 0;
+}
+
+.admin-tab-subtitle {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  margin: 0 0 14px;
+}
+
+/* ItemDetailDrawer 3-Step Claim Micro-Guide & Privacy Pill */
+.drawer-micro-guide {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  margin: 0;
+}
+
+.drawer-privacy-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Student Activity Hub Tab Count Chip */
+.dash-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rejection-note-box--ok {
+  background-color: var(--status-dikembalikan-bg);
+  border-color: var(--status-dikembalikan-border);
+  color: var(--status-dikembalikan-text);
+}
+
+/* Compact Floating Claim Status Bar (never overlaps drawers/modals) */
+.claim-status-bar {
+  z-index: 30;
+}
+
+.claim-status-bar__jump {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 200ms var(--ease-fluid);
+}
+
+.claim-status-bar__jump:hover {
+  background-color: var(--bg-subtle);
+}
+
+.claim-status-bar__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  min-height: 34px;
+}
+
+/* Consistent Editorial Control Heights & Fluid Micro-Transitions */
+.field-input,
+.field-select {
+  border-radius: var(--radius-md);
+  transition: border-color 200ms var(--ease-fluid), box-shadow 200ms var(--ease-fluid), background-color 200ms var(--ease-fluid);
+}
+
+.primary-btn,
+.secondary-btn,
+.danger-outline-btn,
+.danger-solid-btn {
+  border-radius: var(--radius-md);
+  transition: background-color 200ms var(--ease-fluid), border-color 200ms var(--ease-fluid), color 200ms var(--ease-fluid), transform 140ms var(--ease-fluid);
+}
+
+.primary-btn:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+/* Frosted Translucent Sticky Navbar over Photo Wallpapers */
+html[data-bg-preset='campus-polibatam'] .navbar-main,
+html[data-bg-preset='custom-image'] .navbar-main {
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+html[data-theme='dark'][data-bg-preset='campus-polibatam'] .navbar-main,
+html[data-theme='dark'][data-bg-preset='custom-image'] .navbar-main {
+  background-color: rgba(21, 20, 19, 0.86);
+}
+
+/* Dark Mode Surface Parity for both [data-theme='dark'] and [data-theme-mode='dark'] */
+html[data-theme='dark'] .app-card,
+html[data-theme='dark'] .item-card,
+html[data-theme='dark'] .skeleton-card,
+html[data-theme='dark'] .filter-panel-card,
+html[data-theme='dark'] .filter-drawer-panel,
+html[data-theme='dark'] .report-form,
+html[data-theme='dark'] .account-dropdown,
+html[data-theme='dark'] .drawer-panel,
+html[data-theme='dark'] .claim-status-bar,
+html[data-theme='dark'] .settings-nav-card,
+html[data-theme='dark'] .settings-content-card,
+html[data-theme='dark'] .admin-stat-bar,
+html[data-theme='dark'] .admin-panel-card,
+html[data-theme='dark'] .admin-queue-card,
+html[data-theme='dark'] .admin-review-card,
+html[data-theme='dark'] .admin-summary-card,
+html[data-theme='dark'] .admin-approved-banner {
+  background-color: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+html[data-theme='dark'] .admin-answer-box,
+html[data-theme='dark'] .admin-inline-form,
+html[data-theme='dark'] .drawer-micro-guide,
+html[data-theme='dark'] .drawer-privacy-pill {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+html[data-theme='dark'] .field-input,
+html[data-theme='dark'] .field-select,
+html[data-theme='dark'] .field-textarea,
+html[data-theme='dark'] .search-input,
+html[data-theme='dark'] .admin-status-select {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+html[data-theme='dark'] select option,
+html[data-theme='dark'] select optgroup {
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+html[data-theme='dark'] .admin-tab-subtitle,
+html[data-theme='dark'] .catalog-header-bar__sub {
+  color: var(--ink-secondary);
+}
+
+/* Photo Wallpaper Legibility on Admin & Student Tab Subtitles */
+html[data-bg-preset='campus-polibatam'] .admin-tab-subtitle,
+html[data-bg-preset='custom-image'] .admin-tab-subtitle {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+html[data-theme='dark'][data-bg-preset='campus-polibatam'] .admin-tab-subtitle,
+html[data-theme='dark'][data-bg-preset='custom-image'] .admin-tab-subtitle {
+  background-color: rgba(21, 20, 19, 0.86);
 }

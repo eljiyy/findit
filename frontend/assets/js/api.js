@@ -233,7 +233,15 @@ async function request(endpoint, options = {}) {
       if (res.status === 401 && !options.ignoreUnauthorized) {
         clearSessionStorage();
         if (!options.silentUnauthorized) {
-          notifyUnauthorized(errMessage || 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+          if (unauthorizedListeners.size > 0) {
+            notifyUnauthorized(errMessage || 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+          } else if (
+            typeof window !== 'undefined' &&
+            window.location &&
+            !/login\.html$/i.test(window.location.pathname || '')
+          ) {
+            window.location.replace('login.html?reason=session_expired');
+          }
         }
       }
       return {

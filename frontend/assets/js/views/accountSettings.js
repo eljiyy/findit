@@ -411,7 +411,10 @@ export function renderAccountSettings(state) {
           <span>Kembali ke Katalog</span>
         </button>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 class="font-display text-2xl font-extrabold tracking-editorial text-ink">Pengaturan Akun</h1>
+          <div>
+            <h1 class="font-display text-2xl font-extrabold tracking-editorial text-ink">Pengaturan Akun</h1>
+            <p class="text-sm text-muted mt-1">Perbarui profil, ganti kata sandi, dan sesuaikan tema atau latar belakang situs secara langsung.</p>
+          </div>
           <p class="meta-mono">Profil · Keamanan · Tampilan Personal</p>
         </div>
       </div>
@@ -547,8 +550,8 @@ export function bindAccountSettings(container, state, handlers) {
           handlers.onNotify('Format avatar harus JPG, PNG, atau WEBP.', 'err');
           return;
         }
-        if (file.size > 3 * 1024 * 1024) {
-          handlers.onNotify('Ukuran foto profil maksimal 3 MB.', 'err');
+        if (file.size > 2 * 1024 * 1024) {
+          handlers.onNotify('Ukuran foto profil maksimal 2 MB.', 'err');
           return;
         }
         settingsDraft.avatarFile = file;

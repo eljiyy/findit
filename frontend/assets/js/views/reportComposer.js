@@ -185,6 +185,13 @@ export function renderReportComposer(state) {
         <h1 class="font-display text-3xl font-extrabold leading-none tracking-hero text-ink" data-composer-heading>
           ${heading}
         </h1>
+        <p class="text-sm text-muted">
+          ${
+            editing
+              ? 'Perbarui lokasi, ciri barang, atau foto untuk mempercepat pencocokan oleh Pos Keamanan.'
+              : 'Lengkapi detail barang hilang atau temuan agar segera tampil di katalog kampus dan diverifikasi petugas.'
+          }
+        </p>
       </div>
 
       <div class="composer-grid">
@@ -341,7 +348,7 @@ export function renderReportComposer(state) {
                       ${renderDropZone({
                         id: 'rf-foto',
                         label: 'Foto barang (opsional)',
-                        hint: 'JPG, PNG, WEBP · maks. 3 MB',
+                        hint: 'JPG, PNG, WEBP · maks. 2 MB',
                         accept: 'image/jpeg,image/png,image/webp',
                         value: composerDraft.foto,
                         error: composerDraft.errors.foto,
@@ -542,7 +549,7 @@ export function bindReportComposer(container, state, handlers) {
     dzWrap.innerHTML = renderDropZone({
       id: 'rf-foto',
       label: 'Foto barang (opsional)',
-      hint: 'JPG, PNG, WEBP · maks. 3 MB',
+      hint: 'JPG, PNG, WEBP · maks. 2 MB',
       accept: 'image/jpeg,image/png,image/webp',
       value: composerDraft.foto,
       error: composerDraft.errors.foto,
@@ -562,8 +569,8 @@ export function bindReportComposer(container, state, handlers) {
           refreshFotoDz();
           return;
         }
-        if (f.size > 3 * 1024 * 1024) {
-          composerDraft.errors.foto = 'Ukuran foto melebihi 3 MB.';
+        if (f.size > 2 * 1024 * 1024) {
+          composerDraft.errors.foto = 'Ukuran foto maksimal 2 MB.';
           refreshFotoDz();
           return;
         }

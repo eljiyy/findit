@@ -1,7 +1,7 @@
 import pool from '../config/db.js';
 import { removeUploadFileSafe } from '../middlewares/uploadMiddleware.js';
 import { parseJsonArraySafe, parseJsonSafe, toSafeISOString } from '../utils/dataParsers.js';
-import { sanitizeText } from '../utils/validator.js';
+import { parsePositiveInt, sanitizeText } from '../utils/validator.js';
 
 const CEK_KOSONG = { ktm: false, foto: false, waktu: false, saksi: false };
 
@@ -64,10 +64,10 @@ export async function createClaim(req, res, next) {
     if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
   };
   try {
-    const id_laporan = Number(req.body.id_laporan);
-    if (!Number.isInteger(id_laporan) || id_laporan <= 0) {
+    const id_laporan = parsePositiveInt(req.body.id_laporan);
+    if (!id_laporan) {
       await cleanupUploadedFile();
-      return res.status(400).json({ ok: false, message: 'ID laporan wajib diisi.' });
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
 
     const [repRows] = await conn.query(
@@ -166,9 +166,9 @@ export async function createClaim(req, res, next) {
 
 export async function updateClaimChecklist(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID klaim tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const rawCek = req.body.cek || {};
     const cek = {
@@ -194,9 +194,9 @@ export async function updateClaimChecklist(req, res, next) {
 export async function decideClaim(req, res, next) {
   const conn = await pool.getConnection();
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID klaim tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const decision = sanitizeText(req.body.decision, 20);
     const reason = sanitizeText(req.body.reason, 255);
@@ -212,6 +212,26 @@ export async function decideClaim(req, res, next) {
       return res.status(404).json({ ok: false, message: 'Klaim tidak ditemukan.' });
     }
     const claim = claimRows[0];
+    if (claim.status && claim.status !== 'Menunggu') {
+      await conn.rollback();
+      return res.status(400).json({ ok: false, message: `Klaim ${claim.kode} sudah diputuskan sebelumnya.` });
+    }
+
+    const [repRows] = await conn.query(
+      'SELECT id_laporan, status FROM laporan_barang WHERE id_laporan = ? FOR UPDATE',
+      [claim.id_laporan]
+    );
+    if (repRows.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, message: 'Laporan barang terkait tidak ditemukan.' });
+    }
+    if (decision === 'approve' && (repRows[0].status === 'Dikembalikan' || repRows[0].status === 'Ditutup')) {
+      await conn.rollback();
+      return res.status(400).json({
+        ok: false,
+        message: 'Barang ini sudah berstatus Dikembalikan atau Ditutup dan tidak dapat disetujui ulang.',
+      });
+    }
 
     if (decision === 'reject') {
       await conn.query(
@@ -222,9 +242,12 @@ export async function decideClaim(req, res, next) {
       return res.json({ ok: true, message: `Klaim ${claim.kode} ditolak.` });
     }
 
-    await conn.query("UPDATE klaim_barang SET status = 'Disetujui', diputuskan = NOW() WHERE id_klaim = ?", [id]);
     await conn.query(
-      "UPDATE klaim_barang SET status = 'Ditolak', catatan = 'Barang telah diserahkan ke pengklaim lain.', diputuskan = NOW() WHERE id_laporan = ? AND id_klaim <> ? AND status = 'Menunggu'",
+      "UPDATE klaim_barang SET status = 'Disetujui', catatan = ?, diputuskan = NOW() WHERE id_klaim = ?",
+      [reason || null, id]
+    );
+    await conn.query(
+      "UPDATE klaim_barang SET status = 'Ditolak', catatan = 'Barang telah diverifikasi dan diserahkan kepada pemilik sah.', diputuskan = NOW() WHERE id_laporan = ? AND id_klaim <> ? AND status = 'Menunggu'",
       [claim.id_laporan, id]
     );
     await conn.query("UPDATE laporan_barang SET status = 'Dikembalikan' WHERE id_laporan = ?", [claim.id_laporan]);

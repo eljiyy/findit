@@ -10,6 +10,7 @@ import {
   isValidDateNotFuture,
   isValidKontak,
   maskContact,
+  parsePositiveInt,
   sanitizeText,
   todayISO,
 } from '../utils/validator.js';
@@ -177,9 +178,9 @@ export async function listItems(req, res, next) {
 
 export async function getItemById(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const [rows] = await pool.query(`${JOIN_SELECT} WHERE l.id_laporan = ? LIMIT 1`, [id]);
     if (rows.length === 0) {
@@ -334,10 +335,10 @@ export async function createItem(req, res, next) {
 
 export async function updateItem(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
       if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
-      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
 
     const [existingRows] = await pool.query(`${JOIN_SELECT} WHERE l.id_laporan = ? LIMIT 1`, [id]);
@@ -350,6 +351,13 @@ export async function updateItem(req, res, next) {
     if (!isAdmin && !isReportOwner(existing, req.user)) {
       if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(403).json({ ok: false, message: 'Anda hanya dapat mengubah laporan milik Anda sendiri.' });
+    }
+    if (!isAdmin && (existing.status === 'Dikembalikan' || existing.status === 'Ditutup')) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+      return res.status(400).json({
+        ok: false,
+        message: 'Laporan yang sudah selesai (Dikembalikan atau Ditutup) tidak dapat diubah.',
+      });
     }
 
     const { error, cleaned } = await validateAndCleanLaporanPayload(req.body);
@@ -424,9 +432,9 @@ export async function updateItem(req, res, next) {
 
 export async function updateItemStatus(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const status = sanitizeText(req.body.status, 30);
     if (!PRO13_STATUSES.has(status)) {
@@ -444,9 +452,9 @@ export async function updateItemStatus(req, res, next) {
 
 export async function updateItemVerifikasi(req, res, next) {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
     const verifikasi = sanitizeText(req.body.verifikasi, 30);
     const catatan_admin = sanitizeText(req.body.catatan_admin, 255);
@@ -475,9 +483,9 @@ export async function updateItemVerifikasi(req, res, next) {
 export async function deleteItem(req, res, next) {
   const conn = await pool.getConnection();
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ ok: false, message: 'ID tidak valid.' });
     }
 
     const [existingRows] = await conn.query(

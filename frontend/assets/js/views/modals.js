@@ -2,11 +2,12 @@
 
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
-import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
+
+let successEscHandler = null;
+let confirmEscHandler = null;
 
 export function renderSuccessModal(modal) {
   if (!modal || !modal.open) return '';
-  const badgeImg = resolveMediaUrl('assets/images/clay/success-badge.jpg');
 
   return `
     <div class="modal-claim modal-backdrop" role="dialog" aria-modal="true" data-success-modal>
@@ -21,8 +22,8 @@ export function renderSuccessModal(modal) {
           ${icons.x('icon-16')}
         </button>
 
-        <div class="success-badge-img-box">
-          <img src="${escHtml(badgeImg)}" alt="Status berhasil" ${IMG_FALLBACK_ATTR} class="rounded-lg" style="width:100%;height:100%;object-fit:contain;" />
+        <div class="success-badge-img-box" aria-hidden="true">
+          ${icons.checkCircle2('icon-24 text-emerald-icon')}
         </div>
 
         <div class="mt-4 inline-flex items-center gap-1-5 rounded-lg px-3 modal-success-pill">
@@ -68,7 +69,26 @@ export function renderSuccessModal(modal) {
 }
 
 export function bindSuccessModal(container, modal, handlers) {
+  if (successEscHandler) {
+    window.removeEventListener('keydown', successEscHandler);
+    successEscHandler = null;
+  }
   if (!modal || !modal.open) return;
+
+  successEscHandler = (e) => {
+    if (e.key === 'Escape') {
+      e.stopImmediatePropagation();
+      handlers.onClose();
+    }
+  };
+  window.addEventListener('keydown', successEscHandler, true);
+
+  const backdrop = container.querySelector('[data-success-modal]');
+  if (backdrop) {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) handlers.onClose();
+    });
+  }
 
   container.querySelectorAll('[data-success-close]').forEach((btn) => {
     btn.addEventListener('click', () => handlers.onClose());
@@ -133,7 +153,26 @@ export function renderConfirmDialog(confirmState) {
 }
 
 export function bindConfirmDialog(container, confirmState, handlers) {
+  if (confirmEscHandler) {
+    window.removeEventListener('keydown', confirmEscHandler);
+    confirmEscHandler = null;
+  }
   if (!confirmState || !confirmState.open) return;
+
+  confirmEscHandler = (e) => {
+    if (e.key === 'Escape') {
+      e.stopImmediatePropagation();
+      handlers.onCancel();
+    }
+  };
+  window.addEventListener('keydown', confirmEscHandler, true);
+
+  const backdrop = container.querySelector('[data-confirm-modal]');
+  if (backdrop) {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) handlers.onCancel();
+    });
+  }
 
   container.querySelectorAll('[data-confirm-cancel]').forEach((btn) => {
     btn.addEventListener('click', () => handlers.onCancel());

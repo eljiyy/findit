@@ -4,11 +4,53 @@ export const BG_PREF_KEY = 'findit_bg_pref_v1';
 
 export const DEFAULT_BG_PREF = {
   preset: 'stone-dot',
-  customColor: '#F2EFE9',
+  customColor: '#F3F0EA',
   customImage: '',
   overlayOpacity: 35,
   overlayBlur: 4,
 };
+
+const VALID_PRESETS = new Set([
+  'stone-dot',
+  'campus-polibatam',
+  'warm-alabaster',
+  'sage-editorial',
+  'midnight-espresso',
+  'custom-color',
+  'custom-image',
+]);
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function sanitizeBackgroundPref(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const preset = VALID_PRESETS.has(src.preset) ? src.preset : DEFAULT_BG_PREF.preset;
+  const customColor = HEX_COLOR_RE.test(String(src.customColor || '').trim())
+    ? String(src.customColor).trim()
+    : DEFAULT_BG_PREF.customColor;
+
+  const rawOp = Number(src.overlayOpacity ?? DEFAULT_BG_PREF.overlayOpacity);
+  const overlayOpacity = Number.isFinite(rawOp)
+    ? Math.min(85, Math.max(0, Math.round(rawOp)))
+    : DEFAULT_BG_PREF.overlayOpacity;
+
+  const rawBlur = Number(src.overlayBlur ?? DEFAULT_BG_PREF.overlayBlur);
+  const overlayBlur = Number.isFinite(rawBlur)
+    ? Math.min(16, Math.max(0, Math.round(rawBlur)))
+    : DEFAULT_BG_PREF.overlayBlur;
+
+  const rawImg = String(src.customImage || '').trim();
+  const customImage = SAFE_DATA_IMAGE_RE.test(rawImg) ? rawImg : '';
+
+  return {
+    preset: preset === 'custom-image' && !customImage ? DEFAULT_BG_PREF.preset : preset,
+    customColor,
+    customImage,
+    overlayOpacity,
+    overlayBlur,
+  };
+}
 
 export const BG_PRESETS = [
   {
@@ -81,25 +123,14 @@ export function loadBackgroundPref() {
   try {
     const raw = localStorage.getItem(BG_PREF_KEY);
     if (!raw) return { ...DEFAULT_BG_PREF };
-    const parsed = JSON.parse(raw);
-    return {
-      ...DEFAULT_BG_PREF,
-      ...parsed,
-      overlayOpacity: Math.min(85, Math.max(0, Number(parsed.overlayOpacity ?? DEFAULT_BG_PREF.overlayOpacity))),
-      overlayBlur: Math.min(16, Math.max(0, Number(parsed.overlayBlur ?? DEFAULT_BG_PREF.overlayBlur))),
-    };
+    return sanitizeBackgroundPref(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_BG_PREF };
   }
 }
 
 export function saveBackgroundPref(pref) {
-  const merged = {
-    ...DEFAULT_BG_PREF,
-    ...pref,
-    overlayOpacity: Math.min(85, Math.max(0, Number(pref.overlayOpacity ?? DEFAULT_BG_PREF.overlayOpacity))),
-    overlayBlur: Math.min(16, Math.max(0, Number(pref.overlayBlur ?? DEFAULT_BG_PREF.overlayBlur))),
-  };
+  const merged = sanitizeBackgroundPref({ ...DEFAULT_BG_PREF, ...(pref || {}) });
   try {
     localStorage.setItem(BG_PREF_KEY, JSON.stringify(merged));
     return { ok: true, pref: merged };
@@ -109,21 +140,23 @@ export function saveBackgroundPref(pref) {
 }
 
 export function applyBackgroundPref(prefInput = null) {
-  const pref = prefInput || loadBackgroundPref();
+  const pref = sanitizeBackgroundPref(prefInput || loadBackgroundPref());
   const root = document.documentElement;
   if (!root) return pref;
 
-  const preset = pref.preset || 'stone-dot';
+  const preset = pref.preset;
   root.setAttribute('data-bg-preset', preset);
 
   const dark =
     preset === 'midnight-espresso' ||
     (preset === 'custom-color' && isHexDark(pref.customColor));
-  root.setAttribute('data-theme-mode', dark ? 'dark' : 'light');
+  const mode = dark ? 'dark' : 'light';
+  root.setAttribute('data-theme', mode);
+  root.setAttribute('data-theme-mode', mode);
 
-  root.style.setProperty('--bg-custom-color', pref.customColor || '#F2EFE9');
-  root.style.setProperty('--bg-overlay-alpha', String((pref.overlayOpacity ?? 35) / 100));
-  root.style.setProperty('--bg-overlay-blur', `${pref.overlayBlur ?? 4}px`);
+  root.style.setProperty('--bg-custom-color', pref.customColor);
+  root.style.setProperty('--bg-overlay-alpha', String(pref.overlayOpacity / 100));
+  root.style.setProperty('--bg-overlay-blur', `${pref.overlayBlur}px`);
 
   if (preset === 'campus-polibatam') {
     root.style.setProperty('--bg-custom-image', 'url("assets/images/bgpoltek.jpeg")');

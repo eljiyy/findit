@@ -164,6 +164,9 @@ export async function register(req, res, next) {
     });
   } catch (err) {
     await conn.rollback().catch(() => {});
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'NIM atau email sudah terdaftar.' });
+    }
     return next(err);
   } finally {
     conn.release();
@@ -296,6 +299,9 @@ export async function updateProfile(req, res, next) {
   } catch (err) {
     await conn.rollback().catch(() => {});
     if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, message: 'Email tersebut sudah digunakan oleh akun lain.' });
+    }
     return next(err);
   } finally {
     conn.release();

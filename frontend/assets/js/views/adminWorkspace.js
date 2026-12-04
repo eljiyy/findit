@@ -20,10 +20,26 @@ import {
 import { exportReportsCSV } from './studentDashboard.js';
 
 const TABS = [
-  { key: 'verifikasi', label: 'Verifikasi Klaim' },
-  { key: 'laporan', label: 'Kelola Laporan' },
-  { key: 'master', label: 'Data Master' },
-  { key: 'rekap', label: 'Rekap & Cetak' },
+  {
+    key: 'verifikasi',
+    label: 'Verifikasi Klaim',
+    subtitle: 'Periksa jawaban bukti, centang kelengkapan fisik, lalu setujui penyerahan barang.',
+  },
+  {
+    key: 'laporan',
+    label: 'Kelola Laporan',
+    subtitle: 'Cari, perbarui status 4 tahap PRO-13, cetak Berita Acara, atau hapus laporan kampus.',
+  },
+  {
+    key: 'master',
+    label: 'Data Master',
+    subtitle: 'Kelola daftar kategori barang dan identitas pelapor dengan proteksi relasi database.',
+  },
+  {
+    key: 'rekap',
+    label: 'Rekap & Cetak',
+    subtitle: 'Filter laporan berdasarkan tanggal untuk ringkasan operasional serta ekspor PDF dan CSV.',
+  },
 ];
 
 const CHECKS = [
@@ -1131,6 +1147,7 @@ export function renderAdminWorkspace(state) {
       </nav>
 
       <div data-admin-view-body>
+        <p class="admin-tab-subtitle">${escHtml((TABS.find((t) => t.key === activeTab) || TABS[0]).subtitle)}</p>
         ${bodyHtml}
       </div>
     </main>
