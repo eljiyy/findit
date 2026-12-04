@@ -124,6 +124,7 @@ async function runServerFilter(minDelayMs = 340) {
   const startedAt = Date.now();
   const res = await api.items.list({
     statusTab: s.statusTab,
+    status: s.statusFilter,
     location: s.locationKey,
     categories: s.categoryGroups,
     q: s.searchQuery.trim(),
@@ -209,15 +210,39 @@ function leaveComposer() {
 function handleStatusTab(tab) {
   const s = store.state;
   s.statusTab = tab;
+  if (tab === 'semua' || tab === 'hilang' || tab === 'ditemukan') {
+    if (s.statusFilter === 'Dikembalikan' || s.statusFilter === 'Ditutup') {
+      s.statusFilter = '';
+    }
+  }
   if (s.activePage !== 'discovery' && s.activePage !== 'daftar') {
     s.activePage = 'discovery';
     store.syncHash('discovery');
   }
-  scheduleFilter(240);
+  scheduleFilter(160);
+}
+
+function handleMetricShortcut(metricKey) {
+  const s = store.state;
+  if (metricKey === 'hilang-aktif') {
+    s.statusTab = 'hilang';
+    s.statusFilter = 'Aktif';
+  } else if (metricKey === 'temuan-aktif') {
+    s.statusTab = 'ditemukan';
+    s.statusFilter = 'Aktif';
+  } else if (metricKey === 'kembali') {
+    s.statusTab = 'semua';
+    s.statusFilter = 'Dikembalikan';
+  } else {
+    s.statusTab = 'semua';
+    s.statusFilter = '';
+  }
+  scheduleFilter(140);
 }
 
 function resetFilters() {
   const s = store.state;
+  s.statusFilter = '';
   s.locationKey = '';
   s.categoryGroups = [];
   s.searchQuery = '';
@@ -262,6 +287,7 @@ async function handleReportSubmit(input, editingId) {
   fd.append('lokasi', input.lokasi);
   fd.append('ciri', input.ciri);
   fd.append('kontak', input.kontak);
+  if (editingId && input.status) fd.append('status', input.status);
   if (input.fotoRemoved) fd.append('remove_foto', 'true');
   if (input.rawFile) fd.append('foto', input.rawFile);
 
@@ -334,7 +360,7 @@ async function handleAdminDecision(claim, decision, reason = '') {
   const res = await api.claims.decide(claim.id_klaim, decision, reason);
   if (!res.ok) {
     store.notify(res.message, 'err');
-    return;
+    return false;
   }
   const report = store.state.allReports.find((r) => r.id_laporan === claim.id_laporan);
   await refreshAllData();
@@ -343,6 +369,7 @@ async function handleAdminDecision(claim, decision, reason = '') {
   } else {
     store.notify(`Klaim ${claim.kode} disetujui. ${report ? `#${report.kode_laporan} ` : ''}diserahkan.`, 'ok');
   }
+  return true;
 }
 
 async function handleDrawerClaimAction(report, action) {
@@ -383,7 +410,7 @@ function requestDeleteReport(report) {
   store.state.confirmState = {
     open: true,
     title: `Hapus Laporan #${report.kode_laporan}?`,
-    description: `Anda akan menghapus "${report.nama_barang}" secara permanen dari tabel laporan_barang. Tindakan ini tidak dapat dibatalkan.`,
+    description: `Yakin ingin menghapus laporan "${report.nama_barang}" ini? Tindakan ini tidak dapat dibatalkan.`,
     confirmLabel: 'Ya, Hapus',
     onConfirm: async () => {
       store.state.confirmState.open = false;
@@ -533,6 +560,11 @@ const discoveryHandlers = {
       : [...groups, key];
     scheduleFilter(240);
   },
+  onStatusFilterToggle: (status) => {
+    store.state.statusFilter = !status || store.state.statusFilter === status ? '' : status;
+    scheduleFilter(180);
+  },
+  onMetricShortcut: handleMetricShortcut,
   onResetFilters: resetFilters,
   onInspect: (id) => {
     const report = store.state.allReports.find((r) => r.id_laporan === id) || null;
@@ -581,11 +613,16 @@ const adminHandlers = {
 };
 
 function renderPageSlot(s, changed) {
-  if (s.activePage === 'admin' && s.session?.role === 'admin') {
-    lastRenderedLayout = 'admin';
-    slotPage.innerHTML = renderAdminWorkspace(s);
-    bindAdminWorkspace(slotPage, s, adminHandlers);
-    return;
+  const isAdminPage = s.activePage === 'admin' && s.session?.role === 'admin';
+
+  // Fast in-place patch for Admin tab / checklist updates (preserves Navbar & Footer without flash)
+  if (changed.pageOnly && isAdminPage && lastRenderedLayout === 'admin') {
+    const mainSlot = slotPage.querySelector('#slot-main');
+    if (mainSlot) {
+      mainSlot.innerHTML = renderAdminWorkspace(s);
+      bindAdminWorkspace(mainSlot, s, adminHandlers);
+      return;
+    }
   }
 
   // Standard layout: Navbar + Content + Footer + ClaimStatusBar
@@ -629,7 +666,10 @@ function renderPageSlot(s, changed) {
   }
 
   let mainHtml = '';
-  if (s.activePage === 'lapor') {
+  if (isAdminPage) {
+    lastRenderedLayout = 'admin';
+    mainHtml = renderAdminWorkspace(s);
+  } else if (s.activePage === 'lapor') {
     lastRenderedLayout = 'lapor';
     mainHtml = renderReportComposer(s);
   } else if (s.activePage === 'board') {
@@ -674,7 +714,9 @@ function renderPageSlot(s, changed) {
   });
 
   const mainEl = slotPage.querySelector('#slot-main');
-  if (s.activePage === 'lapor') {
+  if (isAdminPage) {
+    bindAdminWorkspace(mainEl, s, adminHandlers);
+  } else if (s.activePage === 'lapor') {
     bindReportComposer(mainEl, s, {
       onTipeChange: (t) => (s.composerTipe = t),
       onCancel: leaveComposer,
@@ -692,6 +734,7 @@ function renderPageSlot(s, changed) {
       onOpenNewReport: () => openComposer(null),
       onInspectReport: discoveryHandlers.onInspect,
       onEditReport: (r) => openComposer(r),
+      onRequestDeleteReport: requestDeleteReport,
       onNotify: (msg, type) => store.notify(msg, type),
     });
   } else if (s.activePage === 'settings' && s.session) {

@@ -2,16 +2,23 @@
 
 const STEPS = ['Diajukan', 'Verifikasi Bukti', 'Serah Terima'];
 
-export function escHtml(value) {
+export function escapeHTML(value) {
   return String(value ?? '').replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
   );
 }
 
+export const escHtml = escapeHTML;
+
+if (typeof window !== 'undefined' && typeof window.escapeHTML !== 'function') {
+  window.escapeHTML = escapeHTML;
+}
+
 function formatDateID(iso) {
   if (!iso) return '-';
   const raw = String(iso).trim();
+  if (!raw || raw.startsWith('0000-00-00')) return '-';
   const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
   const clean = match ? match[1] : raw.slice(0, 10);
   const d = new Date(`${clean}T00:00:00`);
@@ -26,6 +33,7 @@ function formatDateID(iso) {
 function formatDateTimeID(val) {
   if (!val) return '-';
   const raw = String(val).trim();
+  if (!raw || raw.startsWith('0000-00-00')) return '-';
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') : raw;
   const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return '-';
@@ -37,6 +45,11 @@ function formatDateTimeID(val) {
     minute: '2-digit',
     hour12: false,
   });
+}
+
+function textOrDash(val) {
+  const s = String(val ?? '').trim();
+  return s || '-';
 }
 
 const STYLE = `
@@ -83,7 +96,7 @@ function renderInstitutionalHeader(docCode, docSubtitle) {
         <p class="kop-title">FindIt Polibatam — Portal Lost &amp; Found</p>
         <p class="kop-addr">Jl. Ahmad Yani, Batam Centre, Kota Batam · ${escHtml(docSubtitle)}</p>
       </div>
-      <div class="doc-tag">${escHtml(docCode)}</div>
+      <div class="doc-tag">${escHtml(textOrDash(docCode))}</div>
     </header>
     <div class="kop-sub-rule"></div>
   `;
@@ -91,6 +104,7 @@ function renderInstitutionalHeader(docCode, docSubtitle) {
 
 /** Opens a print-ready window; the browser's print dialog saves it as PDF. Returns false if blocked. */
 function openPrintWindow(title, body) {
+  if (typeof window === 'undefined' || typeof window.open !== 'function') return false;
   const w = window.open('', '_blank', 'width=880,height=980');
   if (!w) return false;
   w.document.write(
@@ -100,35 +114,44 @@ function openPrintWindow(title, body) {
   return true;
 }
 
-const answersHtml = (claim) =>
-  (claim.jawaban || [])
+function answersHtml(claim) {
+  const list = Array.isArray(claim?.jawaban) ? claim.jawaban : [];
+  if (list.length === 0) {
+    return `<tr><td colspan="3" style="color:#62605C;text-align:center;">Tidak ada rincian jawaban verifikasi.</td></tr>`;
+  }
+  return list
     .map(
       (a, i) =>
-        `<tr><td class="num" style="width:36px;text-align:center;">${i + 1}</td><td style="width:42%;color:#62605C;">${escHtml(a.pertanyaan)}</td><td>${escHtml(a.jawaban)}</td></tr>`
+        `<tr><td class="num" style="width:36px;text-align:center;">${i + 1}</td><td style="width:42%;color:#62605C;">${escHtml(textOrDash(a?.pertanyaan))}</td><td>${escHtml(textOrDash(a?.jawaban))}</td></tr>`
     )
     .join('');
+}
 
-export function printClaimProof(report, claim, completed) {
+export function buildClaimProofHtml(report = {}, claim = {}, completed = 0) {
+  const safeCompleted = Number.isFinite(Number(completed)) ? Number(completed) : 0;
   const stepsRows = STEPS.map(
     (s, i) =>
-      `<tr><td class="num" style="width:36px;text-align:center;">${i + 1}</td><td>${s}</td><td class="num">${i < completed ? 'Selesai' : i === completed ? 'Berjalan' : 'Menunggu'}</td></tr>`
+      `<tr><td class="num" style="width:36px;text-align:center;">${i + 1}</td><td>${s}</td><td class="num">${i < safeCompleted ? 'Selesai' : i === safeCompleted ? 'Berjalan' : 'Menunggu'}</td></tr>`
   ).join('');
   const printedAt = formatDateTimeID(new Date().toISOString());
+  const claimCode = textOrDash(claim.kode);
+  const reportCode = textOrDash(report.kode_laporan);
+  const namaPengaju = textOrDash(claim.nama);
+  const nimPengaju = textOrDash(claim.nim);
 
-  return openPrintWindow(
-    `Bukti Klaim ${claim.kode}`,
-    `${renderInstitutionalHeader(claim.kode, 'Formulir Tanda Terima Pengajuan Klaim')}
+  return `${renderInstitutionalHeader(claimCode, 'Formulir Tanda Terima Pengajuan Klaim')}
     <div class="doc-head">
       <p class="mono">BUKTI PENGAJUAN KLAIM KEPEMILIKAN BARANG</p>
-      <h1>${escHtml(report.nama_barang)}</h1>
-      <p class="mono">Laporan #${escHtml(report.kode_laporan)} · ${escHtml(report.gedung)} · ${escHtml(report.lokasi)}</p>
+      <h1>${escHtml(textOrDash(report.nama_barang))}</h1>
+      <p class="mono">Laporan #${escHtml(reportCode)} · ${escHtml(textOrDash(report.gedung))} · ${escHtml(textOrDash(report.lokasi))}</p>
     </div>
 
     <h2>1. Informasi Pengaju &amp; Barang</h2>
     <table class="kv">
-      <tr><td>Kode Klaim / Laporan</td><td class="num">${escHtml(claim.kode)} / #${escHtml(report.kode_laporan)}</td></tr>
-      <tr><td>Nama Pengaju</td><td>${escHtml(claim.nama)}</td></tr>
-      <tr><td>NIM</td><td class="num">${escHtml(claim.nim)}</td></tr>
+      <tr><td>Kode Klaim / Laporan</td><td class="num">${escHtml(claimCode)} / #${escHtml(reportCode)}</td></tr>
+      <tr><td>Kategori Barang</td><td>${escHtml(textOrDash(report.kategori_nama || report.kategori))}</td></tr>
+      <tr><td>Nama Pengaju</td><td>${escHtml(namaPengaju)}</td></tr>
+      <tr><td>NIM</td><td class="num">${escHtml(nimPengaju)}</td></tr>
       <tr><td>Waktu Pengajuan</td><td class="num">${escHtml(formatDateTimeID(claim.diajukan))}</td></tr>
       <tr><td>Lampiran Bukti</td><td>${escHtml(claim.lampiran || 'Tidak ada lampiran')}</td></tr>
     </table>
@@ -155,20 +178,24 @@ export function printClaimProof(report, claim, completed) {
       <div class="sign-box">
         <p class="sign-role">Pengaju Klaim / Penerima Barang</p>
         <div class="sign-space"></div>
-        <div class="sign-line">${escHtml(claim.nama)}</div>
-        <div class="sign-meta">NIM ${escHtml(claim.nim)}</div>
+        <div class="sign-line">${escHtml(namaPengaju)}</div>
+        <div class="sign-meta">NIM ${escHtml(nimPengaju)}</div>
       </div>
     </div>
 
     <footer class="doc-foot">
       <span>Dicetak: ${escHtml(printedAt)}</span>
       <span>Tunjukkan bersama KTM asli saat verifikasi di Pos Keamanan.</span>
-    </footer>`
-  );
+    </footer>`;
 }
 
-export function printHandover(report, claim, petugas) {
-  const cek = claim.cek || {};
+export function printClaimProof(report, claim, completed = 0) {
+  const claimCode = textOrDash(claim?.kode);
+  return openPrintWindow(`Bukti Klaim ${claimCode}`, buildClaimProofHtml(report, claim, completed));
+}
+
+export function buildHandoverHtml(report = {}, claim = {}, petugas = '') {
+  const cek = claim?.cek || {};
   const cekRows = [
     ['Identitas KTM Asli', cek.ktm],
     ['Bukti Foto Kepemilikan', cek.foto],
@@ -180,24 +207,34 @@ export function printHandover(report, claim, petugas) {
         `<tr><td>${k}</td><td class="num">${v ? '✓ Terverifikasi' : '— Tidak diperiksa'}</td></tr>`
     )
     .join('');
-  const printedAt = formatDateTimeID(new Date().toISOString());
 
-  return openPrintWindow(
-    `Serah Terima ${claim.kode}`,
-    `${renderInstitutionalHeader(claim.kode, 'Berita Acara Serah Terima Barang')}
+  const printedAt = formatDateTimeID(new Date().toISOString());
+  const handoverAt = claim.diputuskan ? formatDateTimeID(claim.diputuskan) : printedAt;
+  const claimCode = textOrDash(claim.kode);
+  const reportCode = textOrDash(report.kode_laporan);
+  const namaPenerima = textOrDash(claim.nama);
+  const nimPenerima = textOrDash(claim.nim);
+  const skorLabel = claim.skor !== undefined && claim.skor !== null ? `${claim.skor}%` : '-';
+  const catatanHtml = claim.catatan
+    ? `<tr><td>Catatan Petugas</td><td>${escHtml(claim.catatan)}</td></tr>`
+    : '';
+
+  return `${renderInstitutionalHeader(claimCode, 'Berita Acara Serah Terima Barang')}
     <div class="doc-head">
       <p class="mono">BERITA ACARA SERAH TERIMA BARANG TEMUAN / HILANG</p>
-      <h1>${escHtml(report.nama_barang)}</h1>
-      <p class="mono">Laporan #${escHtml(report.kode_laporan)} · ${escHtml(report.gedung)} · ${escHtml(report.lokasi)} · ${escHtml(formatDateID(report.tanggal))}</p>
+      <h1>${escHtml(textOrDash(report.nama_barang))}</h1>
+      <p class="mono">Laporan #${escHtml(reportCode)} · ${escHtml(textOrDash(report.gedung))} · ${escHtml(textOrDash(report.lokasi))} · ${escHtml(formatDateID(report.tanggal))}</p>
     </div>
 
     <h2>1. Identitas Penerima Barang</h2>
     <table class="kv">
-      <tr><td>Kode Klaim / Laporan</td><td class="num">${escHtml(claim.kode)} / #${escHtml(report.kode_laporan)}</td></tr>
-      <tr><td>Nama Penerima</td><td>${escHtml(claim.nama)}</td></tr>
-      <tr><td>NIM</td><td class="num">${escHtml(claim.nim)}</td></tr>
-      <tr><td>Skor Kecocokan Sistem</td><td class="num">${claim.skor ?? '-'}%</td></tr>
-      <tr><td>Waktu Serah Terima</td><td class="num">${escHtml(printedAt)}</td></tr>
+      <tr><td>Kode Klaim / Laporan</td><td class="num">${escHtml(claimCode)} / #${escHtml(reportCode)}</td></tr>
+      <tr><td>Kategori Barang</td><td>${escHtml(textOrDash(report.kategori_nama || report.kategori))}</td></tr>
+      <tr><td>Nama Penerima</td><td>${escHtml(namaPenerima)}</td></tr>
+      <tr><td>NIM</td><td class="num">${escHtml(nimPenerima)}</td></tr>
+      <tr><td>Skor Kecocokan Sistem</td><td class="num">${escHtml(skorLabel)}</td></tr>
+      <tr><td>Waktu Serah Terima</td><td class="num">${escHtml(handoverAt === '-' ? printedAt : handoverAt)}</td></tr>
+      ${catatanHtml}
     </table>
 
     <h2>2. Checklist Verifikasi Pos Keamanan</h2>
@@ -219,61 +256,94 @@ export function printHandover(report, claim, petugas) {
       <div class="sign-box">
         <p class="sign-role">Penerima Barang</p>
         <div class="sign-space"></div>
-        <div class="sign-line">${escHtml(claim.nama)}</div>
-        <div class="sign-meta">NIM ${escHtml(claim.nim)}</div>
+        <div class="sign-line">${escHtml(namaPenerima)}</div>
+        <div class="sign-meta">NIM ${escHtml(nimPenerima)}</div>
       </div>
     </div>
 
     <footer class="doc-foot">
       <span>Dicetak: ${escHtml(printedAt)}</span>
       <span>Dokumen resmi arsip Pos Keamanan Politeknik Negeri Batam.</span>
-    </footer>`
-  );
+    </footer>`;
 }
 
-export function printRekap(rekap, reports) {
-  const rows = reports
-    .map(
-      (l) =>
-        `<tr>
-          <td class="num">#${escHtml(l.kode_laporan)}</td>
-          <td>${escHtml(l.nama_barang)}</td>
-          <td>${escHtml(l.tipe)}</td>
-          <td>${escHtml(l.kategori_nama)}</td>
-          <td>${escHtml(l.gedung)}</td>
-          <td class="num">${escHtml(formatDateID(l.tanggal))}</td>
-          <td>${escHtml(l.status)}</td>
-        </tr>`
-    )
-    .join('');
+export function printHandover(report, claim, petugas) {
+  const claimCode = textOrDash(claim?.kode);
+  return openPrintWindow(`Serah Terima ${claimCode}`, buildHandoverHtml(report, claim, petugas));
+}
 
-  const katRows = (rekap.byKategori || [])
-    .map((k) => `<tr><td>${escHtml(k.nama_kategori)}</td><td class="num">${k.count}</td></tr>`)
-    .join('');
+export function buildRekapHtml(rekap = {}, reports = [], options = {}) {
+  const safeReports = Array.isArray(reports) ? reports : [];
+  const total = Number(rekap.total ?? safeReports.length);
+  const hilang = Number(rekap.hilang ?? safeReports.filter((r) => r.tipe === 'Hilang').length);
+  const ditemukan = Number(rekap.ditemukan ?? safeReports.filter((r) => r.tipe === 'Ditemukan').length);
+  const aktif = Number(rekap.aktif ?? safeReports.filter((r) => r.status === 'Aktif').length);
+  const cocok = Number(rekap.cocok ?? safeReports.filter((r) => r.status === 'Cocok/Ditemukan').length);
+  const dikembalikan = Number(rekap.dikembalikan ?? safeReports.filter((r) => r.status === 'Dikembalikan').length);
+  const ditutup = Number(rekap.ditutup ?? safeReports.filter((r) => r.status === 'Ditutup').length);
+  const menungguVerifikasi = Number(
+    rekap.menungguVerifikasi ?? safeReports.filter((r) => r.verifikasi === 'Menunggu').length
+  );
+  const resolutionRate = Number(
+    rekap.resolutionRate ?? (total > 0 ? Math.round(((dikembalikan + ditutup) / total) * 100) : 0)
+  );
+
+  const rows =
+    safeReports.length > 0
+      ? safeReports
+          .map(
+            (l) =>
+              `<tr>
+                <td class="num">#${escHtml(textOrDash(l.kode_laporan))}</td>
+                <td>${escHtml(textOrDash(l.nama_barang))}</td>
+                <td>${escHtml(textOrDash(l.tipe))}</td>
+                <td>${escHtml(textOrDash(l.kategori_nama || l.kategori))}</td>
+                <td>${escHtml(textOrDash(l.gedung))}</td>
+                <td class="num">${escHtml(formatDateID(l.tanggal))}</td>
+                <td>${escHtml(textOrDash(l.status))}</td>
+              </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="7" style="text-align:center;color:#62605C;">Tidak ada data laporan pada periode ini.</td></tr>`;
+
+  const katList = Array.isArray(rekap.byKategori) ? rekap.byKategori : [];
+  const katRows =
+    katList.length > 0
+      ? katList
+          .map(
+            (k) =>
+              `<tr><td>${escHtml(textOrDash(k.nama_kategori))}</td><td class="num">${Number(k.count ?? k.jumlah ?? 0)}</td></tr>`
+          )
+          .join('')
+      : `<tr><td colspan="2" style="text-align:center;color:#62605C;">Tidak ada data kategori.</td></tr>`;
 
   const monthLabel = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const fromLabel = options.fromDate ? formatDateID(options.fromDate) : '';
+  const toLabel = options.toDate ? formatDateID(options.toDate) : '';
+  const periodLabel =
+    fromLabel || toLabel
+      ? `${fromLabel || 'Awal'} — ${toLabel || 'Sekarang'}`
+      : `Semua Periode (${monthLabel})`;
   const printedAt = formatDateTimeID(new Date().toISOString());
 
-  return openPrintWindow(
-    'Rekap FindIt Polibatam',
-    `${renderInstitutionalHeader(`REKAP · ${monthLabel.toUpperCase()}`, 'Laporan Rekapitulasi Lost & Found Kampus')}
+  return `${renderInstitutionalHeader(`REKAP · ${monthLabel.toUpperCase()}`, 'Laporan Rekapitulasi Lost & Found Kampus')}
     <div class="doc-head">
       <p class="mono">REKAPITULASI DATA BARANG HILANG &amp; DITEMUKAN</p>
       <h1>Laporan Operasional Pos Keamanan</h1>
-      <p class="mono">Periode Cetak: ${escHtml(monthLabel)} · Total ${rekap.total} laporan tercatat</p>
+      <p class="mono">Periode: ${escHtml(periodLabel)} · Total ${total} laporan tercatat</p>
     </div>
 
     <div class="kpi-grid">
-      <div class="kpi-cell"><p class="kpi-label">Total Laporan</p><p class="kpi-val">${rekap.total}</p></div>
-      <div class="kpi-cell"><p class="kpi-label">Hilang / Temuan</p><p class="kpi-val">${rekap.hilang} / ${rekap.ditemukan}</p></div>
-      <div class="kpi-cell"><p class="kpi-label">Dikembalikan</p><p class="kpi-val">${rekap.dikembalikan}</p></div>
-      <div class="kpi-cell"><p class="kpi-label">Penyelesaian</p><p class="kpi-val">${rekap.resolutionRate}%</p></div>
+      <div class="kpi-cell"><p class="kpi-label">Total Laporan</p><p class="kpi-val">${total}</p></div>
+      <div class="kpi-cell"><p class="kpi-label">Hilang / Temuan</p><p class="kpi-val">${hilang} / ${ditemukan}</p></div>
+      <div class="kpi-cell"><p class="kpi-label">Dikembalikan</p><p class="kpi-val">${dikembalikan}</p></div>
+      <div class="kpi-cell"><p class="kpi-label">Penyelesaian</p><p class="kpi-val">${resolutionRate}%</p></div>
     </div>
 
     <h2>1. Ringkasan Status &amp; Distribusi Kategori</h2>
     <table class="kv" style="margin-bottom:14px;">
-      <tr><td>Aktif / Cocok / Dikembalikan / Ditutup</td><td class="num">${rekap.aktif} · ${rekap.cocok} · ${rekap.dikembalikan} · ${rekap.ditutup}</td></tr>
-      <tr><td>Menunggu Verifikasi Petugas</td><td class="num">${rekap.menungguVerifikasi ?? 0}</td></tr>
+      <tr><td>Aktif / Cocok / Dikembalikan / Ditutup</td><td class="num">${aktif} · ${cocok} · ${dikembalikan} · ${ditutup}</td></tr>
+      <tr><td>Menunggu Verifikasi Petugas</td><td class="num">${menungguVerifikasi}</td></tr>
     </table>
 
     <table>
@@ -315,6 +385,9 @@ export function printRekap(rekap, reports) {
     <footer class="doc-foot">
       <span>FindIt Polibatam (PRO-13)</span>
       <span>Dicetak: ${escHtml(printedAt)}</span>
-    </footer>`
-  );
+    </footer>`;
+}
+
+export function printRekap(rekap, reports, options = {}) {
+  return openPrintWindow('Rekap FindIt Polibatam', buildRekapHtml(rekap, reports, options));
 }

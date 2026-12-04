@@ -1,37 +1,97 @@
-// Admin Command Desk Workspace (6 operational & master data views)
+// Minimalist Admin Dashboard (Pos Keamanan) — 4 Calm Operational Tabs
+// Preserves 100% of backend API integrations, PRO-13 CRUD & FK guards, PDF/CSV exports, and theme tokens.
 
-import { icons } from '../icons.js';
+import { icons, renderClayBadge } from '../icons.js';
 import { escHtml, printHandover, printRekap } from '../printDocs.js';
 import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
-import { computeRekapLocal, formatRelativeTimeID, formatTanggalID, parseTimestampSafe } from '../state.js';
-import { renderAvatarContent, renderCaseStatusBadge, renderScoreBadge, renderTipeBadge } from '../ui.js';
-import { bindEmbeddedAdminTab, renderEmbeddedAdminTab } from './studentDashboard.js';
+import {
+  STATUS_OPTIONS,
+  computeRekapLocal,
+  formatRelativeTimeID,
+  formatTanggalID,
+  isValidKontak,
+} from '../state.js';
+import {
+  renderCaseStatusBadge,
+  renderEmptyMagnifierSvg,
+  renderScoreBadge,
+  renderTipeBadge,
+} from '../ui.js';
+import { exportReportsCSV } from './studentDashboard.js';
 
-const VIEW_LABEL = {
-  antrean: 'Antrean Verifikasi',
-  log: 'Log Barang Masuk',
-  arsip: 'Arsip Serah Terima',
-  statistik: 'Statistik Bulanan',
-  kategori: 'Kategori Barang',
-  pelapor: 'Data Pelapor',
-};
+const TABS = [
+  { key: 'verifikasi', label: 'Verifikasi Klaim' },
+  { key: 'laporan', label: 'Kelola Laporan' },
+  { key: 'master', label: 'Data Master' },
+  { key: 'rekap', label: 'Rekap & Cetak' },
+];
 
 const CHECKS = [
-  { key: 'ktm', label: 'Identitas KTM' },
+  { key: 'ktm', label: 'KTM Sesuai' },
   { key: 'foto', label: 'Bukti Foto' },
-  { key: 'waktu', label: 'Kecocokan Waktu/Lokasi' },
-  { key: 'saksi', label: 'Konfirmasi Saksi' },
+  { key: 'waktu', label: 'Waktu & Lokasi' },
+  { key: 'saksi', label: 'Saksi / Catatan' },
+];
+
+const CLAY_KEYS = [
+  { value: 'electronics', label: 'Elektronik' },
+  { value: 'idcard', label: 'Kartu / Dokumen' },
+  { value: 'wallet', label: 'Dompet' },
+  { value: 'keys', label: 'Kunci' },
+  { value: 'tumbler', label: 'Tumbler' },
+  { value: 'backpack', label: 'Tas' },
+  { value: 'other', label: 'Lainnya' },
 ];
 
 const EMPTY_CEK = { ktm: false, foto: false, waktu: false, saksi: false };
 
 const adminLocal = {
-  rejecting: false,
-  reason: '',
+  // Tab 1: Verifikasi Klaim
+  note: '',
+  deciding: false,
+  lastApproved: null, // { report, claim }
+
+  // Tab 2: Kelola Laporan
+  repQuery: '',
+  repTipe: '',
+  repStatus: '',
+
+  // Tab 3: Data Master
+  masterSub: 'kategori', // 'kategori' | 'pelapor'
+  katFormOpen: false,
+  katEditId: null,
+  katNama: '',
+  katClay: 'other',
+  katSaving: false,
+  pelFormOpen: false,
+  pelEditId: null,
+  pelNama: '',
+  pelNim: '',
+  pelKontak: '',
+  pelSearch: '',
+  pelSaving: false,
+
+  // Tab 4: Rekap & Cetak
+  draftFrom: '',
+  draftTo: '',
+  appliedFrom: '',
+  appliedTo: '',
 };
 
+function normalizeAdminTab(raw) {
+  if (raw === 'verifikasi' || raw === 'antrean') return 'verifikasi';
+  if (raw === 'laporan' || raw === 'log' || raw === 'arsip') return 'laporan';
+  if (raw === 'master' || raw === 'kategori' || raw === 'pelapor') {
+    if (raw === 'pelapor') adminLocal.masterSub = 'pelapor';
+    if (raw === 'kategori') adminLocal.masterSub = 'kategori';
+    return 'master';
+  }
+  if (raw === 'rekap' || raw === 'statistik') return 'rekap';
+  return 'verifikasi';
+}
+
 function waLink(claim, report) {
-  const message = `Halo ${claim.nama}, ini Pos Keamanan FindIt Polibatam terkait klaim ${claim.kode} untuk "${report.nama_barang}" (#${report.kode_laporan}). `;
+  const message = `Halo ${claim.nama}, ini Pos Keamanan FindIt Polibatam terkait klaim ${claim.kode} untuk "${report.nama_barang}" (#${report.kode_laporan}).`;
   const contact = (claim.kontak || '').trim();
   if (/@/.test(contact)) {
     return `mailto:${contact}?subject=${encodeURIComponent(`Klaim ${claim.kode}`)}&body=${encodeURIComponent(message)}`;
@@ -41,44 +101,26 @@ function waLink(claim, report) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
-export function renderAdminWorkspace(state) {
-  const reports = state.allReports || [];
-  const claims = state.claims || [];
-  const session = state.session;
-  const view = state.adminView || 'antrean';
+function setFieldError(inputEl, errEl, message) {
+  if (!inputEl || !errEl) return;
+  if (message) {
+    inputEl.setAttribute('aria-invalid', 'true');
+    errEl.textContent = message;
+    errEl.classList.remove('hidden');
+  } else {
+    inputEl.removeAttribute('aria-invalid');
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+}
 
-  const byId = new Map(reports.map((r) => [r.id_laporan, r]));
-  const pending = claims
-    .filter((c) => (c.status || 'Menunggu') === 'Menunggu' && byId.has(c.id_laporan))
-    .sort((a, b) => String(a.diajukan).localeCompare(String(b.diajukan)));
-
+/* ==================== TAB 1: VERIFIKASI KLAIM ==================== */
+function renderVerifikasiTab(state, pending, byId) {
   let selectedId = state.selectedClaimId;
   if (!pending.some((c) => c.id_klaim === selectedId)) {
     selectedId = pending[0]?.id_klaim ?? null;
     state.selectedClaimId = selectedId;
   }
-
-  const month = new Date().toISOString().slice(0, 7);
-  const tersimpan = reports.filter(
-    (r) => r.tipe === 'Ditemukan' && (r.status === 'Aktif' || r.status === 'Cocok/Ditemukan')
-  ).length;
-  const selesaiBulanIni = reports.filter(
-    (r) => (r.status === 'Dikembalikan' || r.status === 'Ditutup') && String(r.tanggal).startsWith(month)
-  ).length;
-  const durations = claims
-    .map((c) => {
-      const r = byId.get(c.id_laporan);
-      return r ? Math.max(0, (parseTimestampSafe(c.diajukan) - parseTimestampSafe(r.dibuat)) / 3600000) : null;
-    })
-    .filter((h) => h !== null && !Number.isNaN(h));
-  const avgJam = durations.length ? (durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1) : '—';
-
-  const kpis = [
-    { label: 'Perlu Verifikasi', value: String(pending.length), caption: 'klaim menunggu', alert: pending.length > 0 },
-    { label: 'Tersimpan di Pos', value: String(tersimpan), caption: 'barang temuan aktif', alert: false },
-    { label: 'Selesai Bulan Ini', value: String(selesaiBulanIni), caption: 'diserahkan / ditutup', alert: false },
-    { label: 'Rata-rata Klaim', value: avgJam === '—' ? avgJam : `${avgJam} Jam`, caption: 'laporan → klaim', alert: false },
-  ];
 
   const selected = pending.find((c) => c.id_klaim === selectedId) || null;
   const selectedReport = selected ? byId.get(selected.id_laporan) : null;
@@ -86,403 +128,1016 @@ export function renderAdminWorkspace(state) {
   const checkedCount = Object.values(cek).filter(Boolean).length;
   const canApprove = Boolean(cek.ktm && checkedCount >= 3);
 
-  const archive = reports
-    .filter((r) => r.status === 'Dikembalikan' || r.status === 'Ditutup')
-    .map((r) => ({
-      report: r,
-      claim: claims.find((c) => c.id_laporan === r.id_laporan && c.status === 'Disetujui'),
-    }));
-
-  const navItem = (key, count) => {
-    const active = view === key;
-    return `
-      <li>
-        <button
-          type="button"
-          data-admin-nav="${key}"
-          ${active ? 'aria-current="page"' : ''}
-          class="admin-rail__nav-btn ${active ? 'is-active' : ''}"
-        >
-          <span>${VIEW_LABEL[key]}</span>
-          ${count !== undefined && count > 0 ? `<span class="font-mono-id admin-rail__badge">${count}</span>` : ''}
-        </button>
-      </li>
-    `;
-  };
-
-  let mainContentHtml = '';
-  if (view === 'antrean') {
-    mainContentHtml = `
-      <div class="triage">
-        <section aria-label="Antrean klaim" class="triage-queue-scroll">
-          <div class="flex items-center justify-between border-b px-5 py-3">
-            <p class="meta-mono uppercase-track">
-              <span class="text-ink">${pending.length}</span> klaim · terlama dulu
+  const approvedBanner = adminLocal.lastApproved
+    ? `
+      <div class="admin-approved-banner" role="status">
+        <div class="admin-approved-banner__info">
+          <span class="admin-approved-banner__icon">${icons.checkCircle2('icon-18')}</span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-ink">
+              Serah terima <span class="font-mono-id">#${escHtml(adminLocal.lastApproved.report.kode_laporan)}</span> berhasil dicatat
+            </p>
+            <p class="meta-mono truncate">
+              ${escHtml(adminLocal.lastApproved.report.nama_barang)} · Penerima: ${escHtml(adminLocal.lastApproved.claim.nama)} (${escHtml(adminLocal.lastApproved.claim.nim)})
             </p>
           </div>
-          ${
-            pending.length === 0
-              ? `<p class="px-5 py-12 text-15 text-muted">Antrean kosong. Semua klaim sudah diputuskan.</p>`
-              : `<ul class="divide-y triage-queue-list">
-                  ${pending
-                    .map((c) => {
-                      const r = byId.get(c.id_laporan);
-                      const active = c.id_klaim === selectedId;
-                      return `
-                        <li>
-                          <button
-                            type="button"
-                            data-select-claim="${c.id_klaim}"
-                            ${active ? 'aria-current="true"' : ''}
-                            class="triage__queue-btn ${active ? 'is-active' : ''}"
-                          >
-                            <span class="font-mono-id text-xs text-ink">
-                              <span class="font-semibold">#${escHtml(r.kode_laporan)}</span>
-                              <span class="text-muted"> · ${escHtml(c.kode)}</span>
-                            </span>
-                            ${renderScoreBadge(c.skor)}
-                            <span class="truncate text-sm font-semibold text-ink">${escHtml(r.nama_barang)}</span>
-                            <time datetime="${escHtml(c.diajukan)}" class="meta-mono text-right">${escHtml(formatRelativeTimeID(c.diajukan))}</time>
-                            <span class="meta-mono truncate" style="grid-column:span 2 / span 2;">
-                              NIM ${escHtml(c.nim)} · ${escHtml(c.nama)}
-                            </span>
-                          </button>
-                        </li>
-                      `;
-                    })
-                    .join('')}
-                </ul>`
-          }
-        </section>
+        </div>
+        <div class="admin-approved-banner__actions">
+          <button type="button" data-admin-print-last class="primary-btn admin-btn-sm">
+            ${icons.printer('icon-14')}
+            <span>Cetak Berita Acara</span>
+          </button>
+          <button type="button" data-admin-dismiss-last class="admin-icon-btn" aria-label="Tutup notifikasi" title="Tutup">
+            ${icons.x('icon-14')}
+          </button>
+        </div>
+      </div>
+    `
+    : '';
 
-        <section aria-label="Panel inspeksi" class="flex-col min-w-0">
-          ${
-            selected && selectedReport
-              ? `
-                <div class="flex-col gap-2 border-b px-6 py-5">
-                  <p class="meta-mono">
-                    <span class="text-ink">${escHtml(selected.kode)}</span> · diajukan ${escHtml(formatRelativeTimeID(selected.diajukan))}
-                  </p>
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h2 class="font-display text-2xl font-bold tracking-editorial text-ink">
-                      ${escHtml(selectedReport.nama_barang)}
-                    </h2>
-                    ${renderScoreBadge(selected.skor)}
-                  </div>
-                  <p class="text-sm text-muted">
-                    ${escHtml(selected.nama)} · <span class="font-mono-id">NIM ${escHtml(selected.nim)}</span>
-                  </p>
-                </div>
+  if (pending.length === 0) {
+    return `
+      ${approvedBanner}
+      <section class="admin-panel-card admin-calm-empty" aria-label="Antrean verifikasi kosong">
+        <div class="admin-calm-empty__icon">${icons.checkCircle2('icon-24')}</div>
+        <h2 class="admin-calm-empty__title">Semua antrean klaim sudah diverifikasi.</h2>
+        <p class="admin-calm-empty__desc">
+          Tidak ada pengajuan klaim mahasiswa yang menunggu pemeriksaan saat ini.
+        </p>
+        <button type="button" data-admin-tab-jump="laporan" class="secondary-btn admin-btn-sm mt-4">
+          Lihat Kelola Laporan
+        </button>
+      </section>
+    `;
+  }
 
-                <div class="triage__detail-split divide-y">
-                  <div class="flex-col gap-4 p-6">
-                    <p class="meta-mono uppercase-track">Data barang di pos</p>
-                    <img src="${escHtml(resolveMediaUrl(selectedReport.foto))}" alt="${escHtml(selectedReport.nama_barang)}" ${IMG_FALLBACK_ATTR} class="aspect-4-3" />
-                    <div class="flex flex-wrap gap-2">
-                      ${renderTipeBadge(selectedReport.tipe)}
-                      ${renderCaseStatusBadge(selectedReport.status)}
-                    </div>
-                    <dl class="flex-col gap-2 text-sm">
-                      ${[
-                        ['Kode', `#${selectedReport.kode_laporan}`],
-                        ['Lokasi', selectedReport.lokasi],
-                        ['Tanggal', formatTanggalID(selectedReport.tanggal)],
-                      ]
-                        .map(
-                          ([k, v]) => `
-                          <div class="flex justify-between gap-4">
-                            <dt class="text-muted">${k}</dt>
-                            <dd class="font-mono-id text-right text-xs text-ink">${escHtml(v)}</dd>
-                          </div>
-                        `
-                        )
-                        .join('')}
-                    </dl>
-                    <p class="text-sm leading-6 text-ink">${escHtml(selectedReport.ciri)}</p>
-                    <button type="button" data-admin-inspect="${selectedReport.id_laporan}" class="text-link-btn w-fit">
-                      Buka laporan lengkap
-                    </button>
-                  </div>
-
-                  <div class="flex-col gap-4 p-6">
-                    <p class="meta-mono uppercase-track">Bukti klaim mahasiswa</p>
-                    ${
-                      selected.lampiran_url
-                        ? `<img src="${escHtml(resolveMediaUrl(selected.lampiran_url))}" alt="Lampiran ${escHtml(selected.lampiran || 'bukti')}" ${IMG_FALLBACK_ATTR} class="aspect-4-3" />`
-                        : `<div class="empty-proof-box">
-                            ${icons.imageOff('icon-20 text-muted')}
-                            <span class="meta-mono">${escHtml(selected.lampiran ? selected.lampiran : 'Tanpa lampiran foto')}</span>
-                          </div>`
-                    }
-                    <ol class="flex-col gap-3">
-                      ${(selected.jawaban || [])
-                        .map(
-                          (a, i) => `
-                          <li class="flex-col gap-1">
-                            <span class="text-xs text-muted">
-                              <span class="font-mono-id" style="margin-right:0.25rem;">${i + 1}.</span>
-                              ${escHtml(a.pertanyaan)}
-                            </span>
-                            <span class="text-sm leading-6 text-ink">${escHtml(a.jawaban)}</span>
-                          </li>
-                        `
-                        )
-                        .join('')}
-                    </ol>
-                  </div>
-                </div>
-
-                <fieldset class="flex-col gap-3 border-b px-6 py-5">
-                  <legend class="sr-only">Checklist verifikasi</legend>
-                  <div class="flex items-center justify-between gap-3">
-                    <p class="meta-mono uppercase-track">Checklist verifikasi</p>
-                    <p class="font-mono-id text-xs text-ink" data-admin-cek-count>${checkedCount}/4</p>
-                  </div>
-                  <div class="grid-2-sm" style="gap:0.5rem;">
-                    ${CHECKS.map(
-                      (c) => `
-                      <label class="check-pill ${cek[c.key] ? 'is-checked' : ''}">
-                        <input type="checkbox" data-admin-cek="${c.key}" ${cek[c.key] ? 'checked' : ''} />
-                        <span>${c.label}</span>
-                      </label>
-                    `
-                    ).join('')}
-                  </div>
-                  <p id="approve-rule" class="meta-mono">
-                    Minimal 3 poin, termasuk Identitas KTM, untuk menyetujui.
-                  </p>
-                </fieldset>
-
-                ${
-                  adminLocal.rejecting
-                    ? `<div class="flex-col gap-2 border-b px-6 py-5">
-                        <label for="reject-reason" class="text-sm font-semibold text-ink">Alasan penolakan</label>
-                        <textarea
-                          id="reject-reason"
-                          rows="2"
-                          placeholder="Misalnya: ciri yang disebutkan tidak sesuai barang di pos."
-                          class="field-textarea field-textarea--muted"
-                        >${escHtml(adminLocal.reason)}</textarea>
-                      </div>`
-                    : ''
-                }
-
-                <div class="admin-actions-bar">
+  return `
+    ${approvedBanner}
+    <div class="admin-verify-grid">
+      <aside class="admin-queue-card" aria-label="Antrean klaim menunggu">
+        <div class="admin-queue-card__head">
+          <span class="admin-micro-label">Antrean Menunggu</span>
+          <span class="font-mono-id text-xs font-semibold text-ink">${pending.length}</span>
+        </div>
+        <ul class="admin-queue-list">
+          ${pending
+            .map((c) => {
+              const r = byId.get(c.id_laporan);
+              const active = c.id_klaim === selectedId;
+              return `
+                <li>
                   <button
                     type="button"
-                    data-admin-approve
-                    ${!canApprove ? 'disabled' : ''}
-                    aria-describedby="approve-rule"
-                    class="primary-btn flex-1 px-4 text-sm"
+                    data-select-claim="${c.id_klaim}"
+                    ${active ? 'aria-current="true"' : ''}
+                    class="admin-queue-item ${active ? 'is-active' : ''}"
                   >
-                    ${icons.printer('icon-16')}
-                    <span>Setujui &amp; Cetak Bukti Serah Terima (PDF)</span>
+                    <div class="admin-queue-item__top">
+                      <span class="admin-queue-item__title">${escHtml(r.nama_barang)}</span>
+                      ${renderScoreBadge(c.skor)}
+                    </div>
+                    <p class="admin-queue-item__sub">
+                      ${escHtml(c.nama)} · <span class="font-mono-id">${escHtml(c.nim)}</span>
+                    </p>
                   </button>
-                  ${
-                    adminLocal.rejecting
-                      ? `<button type="button" data-admin-confirm-reject class="danger-solid-btn">
-                          ${icons.check('icon-16')}
-                          <span>Konfirmasi tolak</span>
-                        </button>
-                        <button type="button" data-admin-cancel-reject class="icon-btn" aria-label="Batal menolak">
-                          ${icons.x('icon-16')}
-                        </button>`
-                      : `<button type="button" data-admin-start-reject class="danger-outline-btn">
-                          Tolak Klaim
-                        </button>`
-                  }
+                </li>
+              `;
+            })
+            .join('')}
+        </ul>
+      </aside>
+
+      <section class="admin-review-card" aria-label="Panel tinjauan klaim">
+        ${
+          selected && selectedReport
+            ? `
+              <div class="admin-review-head">
+                <button
+                  type="button"
+                  data-admin-inspect="${selectedReport.id_laporan}"
+                  class="admin-review-thumb-btn"
+                  title="Buka detail laporan lengkap"
+                >
+                  <img
+                    src="${escHtml(resolveMediaUrl(selectedReport.foto))}"
+                    alt="${escHtml(selectedReport.nama_barang)}"
+                    ${IMG_FALLBACK_ATTR}
+                    class="admin-review-thumb"
+                  />
+                </button>
+                <div class="admin-review-meta">
+                  <div class="admin-review-meta__row">
+                    <h2 class="admin-review-title">${escHtml(selectedReport.nama_barang)}</h2>
+                    <span class="font-mono-id admin-code-tag">#${escHtml(selectedReport.kode_laporan)}</span>
+                  </div>
+                  <p class="admin-review-claimant">
+                    <strong>${escHtml(selected.nama)}</strong> ·
+                    <span class="font-mono-id">NIM ${escHtml(selected.nim)}</span> ·
+                    <span>${escHtml(formatRelativeTimeID(selected.diajukan))}</span>
+                  </p>
+                  <p class="meta-mono">
+                    Lokasi temuan: ${escHtml(selectedReport.lokasi)} · ${escHtml(formatTanggalID(selectedReport.tanggal))}
+                  </p>
+                </div>
+                <div class="admin-review-head__actions">
+                  ${renderScoreBadge(selected.skor)}
                   <a
                     href="${escHtml(waLink(selected, selectedReport))}"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="secondary-btn px-4 text-sm"
-                    aria-label="Kabari ${escHtml(selected.nama)} via WhatsApp"
+                    class="admin-icon-btn"
+                    title="Hubungi ${escHtml(selected.nama)} via WhatsApp"
+                    aria-label="Hubungi pengklaim via WhatsApp"
                   >
                     ${icons.messageCircle('icon-16')}
-                    <span>Kabari</span>
                   </a>
+                  <button
+                    type="button"
+                    data-admin-inspect="${selectedReport.id_laporan}"
+                    class="admin-icon-btn"
+                    title="Lihat detail barang"
+                    aria-label="Lihat detail barang"
+                  >
+                    ${icons.eye('icon-16')}
+                  </button>
                 </div>
-              `
-              : `<div class="flex-col flex-1 items-start gap-2 px-6 py-12">
-                  ${icons.alertCircle('icon-20 text-muted')}
-                  <p class="text-15 text-muted">Pilih klaim dari antrean untuk mulai inspeksi.</p>
-                </div>`
-          }
-        </section>
-      </div>
-    `;
-  } else if (view === 'arsip') {
-    mainContentHtml = `
-      <div class="app-card data-table-wrap overflow-hidden">
-        ${
-          archive.length === 0
-            ? `<p class="px-6 py-12 text-15 text-muted">Belum ada barang yang diserahkan.</p>`
-            : `<table class="data-table data-table--sm data-table--plain" style="min-width:760px;">
-                <thead class="meta-mono uppercase-track" style="border-bottom:1px solid var(--border-hairline);">
-                  <tr>
-                    <th class="th-pad-archive">Kode</th>
-                    <th class="th-pad-archive">Barang</th>
-                    <th class="th-pad-archive">Penerima</th>
-                    <th class="th-pad-archive">Tanggal</th>
-                    <th class="th-pad-archive">Status</th>
-                    <th class="th-pad-archive text-right">Bukti</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${archive
-                    .map(
-                      ({ report: r, claim }) => `
-                      <tr>
-                        <td class="font-mono-id td-pad-archive text-xs font-semibold">#${escHtml(r.kode_laporan)}</td>
-                        <td class="td-pad-archive font-semibold text-ink">${escHtml(r.nama_barang)}</td>
-                        <td class="td-pad-archive">
-                          ${
-                            claim
-                              ? `${escHtml(claim.nama)}<span class="meta-mono block">NIM ${escHtml(claim.nim)}</span>`
-                              : `<span class="text-muted">—</span>`
-                          }
-                        </td>
-                        <td class="meta-mono td-pad-archive">${escHtml(formatTanggalID(r.tanggal))}</td>
-                        <td class="td-pad-archive">${renderCaseStatusBadge(r.status)}</td>
-                        <td class="td-pad-archive text-right">
-                          ${
-                            claim
-                              ? `<button type="button" data-archive-print="${r.id_laporan}" class="text-link-btn" style="min-height:44px;">Cetak ulang</button>`
-                              : `<span class="meta-mono">Tanpa klaim</span>`
-                          }
-                        </td>
-                      </tr>
-                    `
-                    )
-                    .join('')}
-                </tbody>
-              </table>`
-        }
-      </div>
-    `;
-  } else if (view === 'log') {
-    mainContentHtml = renderEmbeddedAdminTab('moderasi', state);
-  } else if (view === 'statistik') {
-    mainContentHtml = renderEmbeddedAdminTab('rekap', state);
-  } else if (view === 'kategori') {
-    mainContentHtml = renderEmbeddedAdminTab('kategori', state);
-  } else if (view === 'pelapor') {
-    mainContentHtml = renderEmbeddedAdminTab('pelapor', state);
-  }
-
-  return `
-    <div class="admin-workspace" data-admin-root>
-      <aside class="admin-rail no-print">
-        <div class="admin-rail__head">
-          <span class="font-display text-xl font-extrabold tracking-hero">FindIt</span>
-          <span class="font-mono-id admin-rail__pill">Admin // Pos Keamanan</span>
-        </div>
-
-        <nav aria-label="Navigasi admin" class="admin-rail__nav">
-          <div class="flex-col gap-2">
-            <p class="font-mono-id px-3 uppercase-track" style="font-size:11px;color:rgba(249,248,246,0.6);">Operasional</p>
-            <ul class="flex-col gap-1">
-              ${navItem('antrean', pending.length)}
-              ${navItem('log')}
-              ${navItem('arsip')}
-              ${navItem('statistik')}
-            </ul>
-          </div>
-          <div class="flex-col gap-2">
-            <p class="font-mono-id px-3 uppercase-track" style="font-size:11px;color:rgba(249,248,246,0.6);">Master data</p>
-            <ul class="flex-col gap-1">
-              ${navItem('kategori')}
-              ${navItem('pelapor')}
-            </ul>
-          </div>
-        </nav>
-
-        <div class="admin-rail__foot">
-          <button type="button" data-admin-export-rekap class="admin-rail__export-btn">
-            ${icons.fileDown('icon-16')}
-            <span>Export Rekap PDF</span>
-          </button>
-          <div class="flex-col gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="account-avatar" style="background-color:rgba(249,248,246,0.16);color:#F9F8F6;" aria-hidden="true">
-                ${renderAvatarContent(session.avatar_url, session.nama, {
-                  imgClass: 'account-avatar__img',
-                  initialClass: 'account-avatar__fallback',
-                  maxInitials: 1,
-                })}
-              </span>
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-semibold">${escHtml(session.nama)}</p>
-                <p class="font-mono-id truncate" style="font-size:11px;color:rgba(249,248,246,0.65);">NIP ${escHtml(session.nim)}</p>
               </div>
-            </div>
-            <button
-              type="button"
-              data-admin-open-settings
-              class="admin-rail__export-btn w-full"
-            >
-              ${icons.settings('icon-16')}
-              <span>Pengaturan Akun</span>
-            </button>
-            <button
-              type="button"
-              data-admin-logout
-              class="admin-rail__export-btn w-full"
-              aria-label="Keluar dari akun"
-            >
-              ${icons.logOut('icon-16')}
-              <span>Keluar</span>
-            </button>
-          </div>
-          <button
-            type="button"
-            data-admin-open-feed
-            class="text-link-btn w-fit"
-            style="color:rgba(249,248,246,0.8);font-weight:500;"
-          >
-            Lihat feed publik
-          </button>
-        </div>
-      </aside>
 
-      <main class="admin-main">
-        <header class="admin-header-bar">
-          <div class="flex-col gap-2">
-            <p class="meta-mono">/admin/command-desk · ${escHtml(VIEW_LABEL[view].toLowerCase())}</p>
-            <h1 class="font-display text-3xl font-bold tracking-hero text-ink">
-              ${VIEW_LABEL[view]}
-            </h1>
-          </div>
-          <p class="meta-mono">
-            ${escHtml(new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}
-          </p>
-        </header>
+              <div class="admin-answer-box">
+                <div class="admin-answer-box__head">
+                  <span class="admin-micro-label">Jawaban Verifikasi &amp; Bukti Pengklaim</span>
+                  <span class="font-mono-id text-xs text-muted">${escHtml(selected.kode)}</span>
+                </div>
 
-        <dl class="kpi-strip">
-          ${kpis
-            .map(
-              (k) => `
-              <div class="kpi-strip__card">
-                <dt class="font-mono-id flex items-center gap-2 uppercase-track text-muted" style="font-size:11px;">
-                  ${k.alert ? `<span aria-hidden="true" style="width:6px;height:6px;border-radius:9999px;background:var(--accent-clay);"></span>` : ''}
-                  ${k.label}
-                </dt>
-                <dd class="font-mono-id kpi-stat-val text-ink">${escHtml(k.value)}</dd>
-                <dd class="meta-mono">${k.caption}</dd>
+                ${
+                  (selected.jawaban || []).length > 0
+                    ? `<ol class="admin-qa-list">
+                        ${selected.jawaban
+                          .map(
+                            (a, i) => `
+                            <li class="admin-qa-item">
+                              <span class="admin-qa-q">${i + 1}. ${escHtml(a.pertanyaan)}</span>
+                              <span class="admin-qa-a">${escHtml(a.jawaban)}</span>
+                            </li>
+                          `
+                          )
+                          .join('')}
+                      </ol>`
+                    : `<p class="text-sm text-muted">Tidak ada rincian jawaban verifikasi.</p>`
+                }
+
+                <div class="admin-proof-strip">
+                  ${
+                    selected.lampiran_url
+                      ? `<a href="${escHtml(resolveMediaUrl(selected.lampiran_url))}" target="_blank" rel="noopener noreferrer" class="admin-proof-media">
+                          <img
+                            src="${escHtml(resolveMediaUrl(selected.lampiran_url))}"
+                            alt="Lampiran bukti ${escHtml(selected.nama)}"
+                            ${IMG_FALLBACK_ATTR}
+                            class="admin-proof-thumb"
+                          />
+                          <span class="text-xs font-semibold text-ink">
+                            Lampiran Foto Bukti
+                            <span class="meta-mono block">Klik untuk membuka ukuran penuh</span>
+                          </span>
+                        </a>`
+                      : `<div class="admin-proof-empty">
+                          ${icons.imageOff('icon-16 text-muted')}
+                          <span class="meta-mono">${escHtml(selected.lampiran || 'Tanpa lampiran foto tambahan')}</span>
+                        </div>`
+                  }
+                </div>
+              </div>
+
+              <fieldset class="admin-check-section">
+                <div class="admin-check-section__head">
+                  <legend class="admin-micro-label">Checklist Pemeriksaan Fisik</legend>
+                  <span class="font-mono-id text-xs text-muted">${checkedCount}/4 · Min. 3 termasuk KTM Sesuai</span>
+                </div>
+                <div class="admin-check-grid">
+                  ${CHECKS.map(
+                    (c) => `
+                    <label class="admin-check-pill ${cek[c.key] ? 'is-checked' : ''}">
+                      <input type="checkbox" data-admin-cek="${c.key}" ${cek[c.key] ? 'checked' : ''} />
+                      <span>${c.label}</span>
+                    </label>
+                  `
+                  ).join('')}
+                </div>
+              </fieldset>
+
+              <div class="admin-review-actions">
+                <input
+                  type="text"
+                  id="admin-claim-note"
+                  value="${escHtml(adminLocal.note)}"
+                  placeholder="Catatan petugas (opsional, digunakan saat menolak atau arsip)..."
+                  class="field-input admin-note-input"
+                  maxlength="240"
+                />
+                <div class="admin-review-actions__btns">
+                  <button
+                    type="button"
+                    data-admin-reject
+                    ${adminLocal.deciding ? 'disabled' : ''}
+                    class="secondary-btn admin-btn-reject"
+                  >
+                    Tolak Klaim
+                  </button>
+                  <button
+                    type="button"
+                    data-admin-approve
+                    ${!canApprove || adminLocal.deciding ? 'disabled' : ''}
+                    class="primary-btn admin-btn-approve"
+                    title="${canApprove ? 'Setujui klaim dan serahkan barang' : 'Centang minimal 3 poin termasuk KTM Sesuai'}"
+                  >
+                    ${icons.check('icon-16')}
+                    <span>Setujui &amp; Serahkan</span>
+                  </button>
+                </div>
               </div>
             `
-            )
-            .join('')}
-        </dl>
-
-        <div data-admin-view-body>
-          ${mainContentHtml}
-        </div>
-      </main>
+            : ''
+        }
+      </section>
     </div>
   `;
 }
 
+/* ==================== TAB 2: KELOLA LAPORAN ==================== */
+function getReportKategoriLabel(r) {
+  return r?.kategori_nama || r?.kategori || '-';
+}
+
+function getReportPelaporInfo(r) {
+  if (r?.pelapor && typeof r.pelapor === 'object') {
+    return {
+      nama: r.pelapor.nama || '-',
+      nim: r.pelapor.nim || '-',
+    };
+  }
+  return {
+    nama: r?.pelapor || '-',
+    nim: r?.nim || '-',
+  };
+}
+
+function filterAdminReports(reports) {
+  const q = adminLocal.repQuery.trim().toLowerCase();
+  return (reports || []).filter((r) => {
+    if (adminLocal.repTipe && r.tipe !== adminLocal.repTipe) return false;
+    if (adminLocal.repStatus && r.status !== adminLocal.repStatus) return false;
+    if (q) {
+      const pel = getReportPelaporInfo(r);
+      const hay = `${r.kode_laporan || ''} ${r.nama_barang || ''} ${getReportKategoriLabel(r)} ${r.gedung || ''} ${r.lokasi || ''} ${pel.nama} ${pel.nim}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderLaporanRows(filtered, approvedClaimByReport) {
+  if (filtered.length === 0) {
+    return `
+      <tr>
+        <td colspan="5" class="admin-table-empty">
+          <div class="admin-empty-inline">
+            ${renderEmptyMagnifierSvg()}
+            <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
+            <p class="mt-1 text-xs text-muted">Tidak ada laporan yang cocok dengan filter atau kata kunci Anda.</p>
+            <button type="button" data-rep-reset class="secondary-btn admin-btn-sm mt-3">
+              Reset Semua Filter
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  return filtered
+    .map((r) => {
+      const approvedClaim = approvedClaimByReport.get(r.id_laporan) || null;
+      const pel = getReportPelaporInfo(r);
+      const katLabel = getReportKategoriLabel(r);
+      return `
+        <tr>
+          <td>
+            <div class="admin-item-cell">
+              <img
+                src="${escHtml(resolveMediaUrl(r.foto))}"
+                alt="${escHtml(r.nama_barang)}"
+                ${IMG_FALLBACK_ATTR}
+                class="admin-item-thumb"
+              />
+              <div class="min-w-0">
+                <p class="admin-item-name">${escHtml(r.nama_barang)}</p>
+                <p class="meta-mono truncate">#${escHtml(r.kode_laporan)} · ${escHtml(katLabel)}</p>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="flex-col gap-1">
+              <span class="w-fit">${renderTipeBadge(r.tipe)}</span>
+              <span class="meta-mono truncate" style="max-width:210px;" title="${escHtml(r.lokasi)}">
+                ${escHtml(r.lokasi)} · ${escHtml(formatTanggalID(r.tanggal))}
+              </span>
+            </div>
+          </td>
+          <td>
+            <p class="text-sm font-medium text-ink truncate" style="max-width:170px;">${escHtml(pel.nama)}</p>
+            <p class="meta-mono">${escHtml(pel.nim)}</p>
+          </td>
+          <td>
+            <select
+              aria-label="Ubah status ${escHtml(r.nama_barang)}"
+              data-rep-status="${r.id_laporan}"
+              class="admin-status-select"
+            >
+              ${STATUS_OPTIONS.map(
+                (st) => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`
+              ).join('')}
+            </select>
+          </td>
+          <td class="text-right">
+            <div class="admin-row-actions">
+              <button
+                type="button"
+                data-rep-detail="${r.id_laporan}"
+                class="admin-icon-btn"
+                title="Detail laporan"
+                aria-label="Detail ${escHtml(r.nama_barang)}"
+              >
+                ${icons.eye('icon-15')}
+              </button>
+              <button
+                type="button"
+                data-rep-edit="${r.id_laporan}"
+                class="admin-icon-btn"
+                title="Edit laporan"
+                aria-label="Edit ${escHtml(r.nama_barang)}"
+              >
+                ${icons.edit3('icon-15')}
+              </button>
+              ${
+                approvedClaim
+                  ? `<button
+                      type="button"
+                      data-rep-print="${r.id_laporan}"
+                      class="admin-icon-btn"
+                      title="Cetak Berita Acara Serah Terima"
+                      aria-label="Cetak Berita Acara ${escHtml(r.nama_barang)}"
+                    >
+                      ${icons.printer('icon-15')}
+                    </button>`
+                  : ''
+              }
+              <button
+                type="button"
+                data-rep-delete="${r.id_laporan}"
+                class="admin-icon-btn admin-icon-btn--danger"
+                title="Hapus laporan"
+                aria-label="Hapus ${escHtml(r.nama_barang)}"
+              >
+                ${icons.trash2('icon-15')}
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+function renderLaporanTab(state, approvedClaimByReport) {
+  const filtered = filterAdminReports(state.allReports);
+  return `
+    <section class="admin-panel-card" aria-label="Kelola semua laporan">
+      <div class="admin-toolbar">
+        <div class="admin-search-wrap">
+          <span class="admin-search-wrap__icon">${icons.search('icon-15')}</span>
+          <input
+            type="search"
+            id="admin-rep-search"
+            value="${escHtml(adminLocal.repQuery)}"
+            placeholder="Cari kode, barang, lokasi, atau pelapor..."
+            class="field-input admin-search-input"
+          />
+        </div>
+
+        <select id="admin-rep-tipe" aria-label="Filter tipe laporan" class="field-select admin-filter-select">
+          <option value="" ${!adminLocal.repTipe ? 'selected' : ''}>Semua Tipe</option>
+          <option value="Hilang" ${adminLocal.repTipe === 'Hilang' ? 'selected' : ''}>Hilang</option>
+          <option value="Ditemukan" ${adminLocal.repTipe === 'Ditemukan' ? 'selected' : ''}>Ditemukan</option>
+        </select>
+
+        <select id="admin-rep-status" aria-label="Filter status laporan" class="field-select admin-filter-select">
+          <option value="" ${!adminLocal.repStatus ? 'selected' : ''}>Semua Status</option>
+          ${STATUS_OPTIONS.map(
+            (st) => `<option value="${st}" ${adminLocal.repStatus === st ? 'selected' : ''}>${st}</option>`
+          ).join('')}
+        </select>
+
+        <button type="button" data-admin-new-report class="primary-btn admin-btn-sm admin-toolbar-cta">
+          ${icons.plus('icon-15')}
+          <span>Tambah Laporan</span>
+        </button>
+      </div>
+
+      <div class="data-table-wrap">
+        <table class="admin-table" style="min-width:760px;">
+          <thead>
+            <tr>
+              <th>Barang</th>
+              <th>Tipe &amp; Lokasi</th>
+              <th>Pelapor</th>
+              <th>Status</th>
+              <th class="text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="admin-rep-tbody">
+            ${renderLaporanRows(filtered, approvedClaimByReport)}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+}
+
+/* ==================== TAB 3: DATA MASTER ==================== */
+function renderPelaporRows(pelapor, allReports) {
+  const q = adminLocal.pelSearch.trim().toLowerCase();
+  const list = (pelapor || []).filter((p) => {
+    if (!q) return true;
+    return `${p.nama || ''} ${p.nim || ''} ${p.kontak || ''}`.toLowerCase().includes(q);
+  });
+
+  if (list.length === 0) {
+    return `
+      <tr>
+        <td colspan="4" class="admin-table-empty">
+          <div class="admin-empty-inline">
+            ${renderEmptyMagnifierSvg()}
+            <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
+            <p class="mt-1 text-xs text-muted">Tidak ada data pelapor yang sesuai dengan pencarian Anda.</p>
+            ${
+              q
+                ? `<button type="button" data-pel-reset class="secondary-btn admin-btn-sm mt-3">Reset Pencarian</button>`
+                : ''
+            }
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  return list
+    .map((p) => {
+      const count = allReports.filter((r) => r.id_pelapor === p.id_pelapor).length;
+      return `
+        <tr>
+          <td>
+            <p class="text-sm font-semibold text-ink">${escHtml(p.nama)}</p>
+            <p class="meta-mono">${escHtml(p.nim)}</p>
+          </td>
+          <td class="font-mono-id text-xs text-muted">${escHtml(p.kontak)}</td>
+          <td class="font-mono-id text-sm font-semibold text-ink">${count}</td>
+          <td class="text-right">
+            <div class="admin-row-actions">
+              <button
+                type="button"
+                data-pel-edit="${p.id_pelapor}"
+                class="admin-icon-btn"
+                title="Edit pelapor"
+                aria-label="Edit ${escHtml(p.nama)}"
+              >
+                ${icons.edit3('icon-15')}
+              </button>
+              <button
+                type="button"
+                data-pel-delete="${p.id_pelapor}"
+                class="admin-icon-btn admin-icon-btn--danger"
+                title="Hapus pelapor"
+                aria-label="Hapus ${escHtml(p.nama)}"
+              >
+                ${icons.trash2('icon-15')}
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+function renderMasterTab(state) {
+  const isKat = adminLocal.masterSub === 'kategori';
+  const kategori = state.kategori || [];
+  const pelapor = state.pelapor || [];
+  const allReports = state.allReports || [];
+
+  const formHtml = isKat
+    ? adminLocal.katFormOpen
+      ? `
+        <form id="admin-kat-form" novalidate class="admin-inline-form">
+          <div class="admin-inline-form__head">
+            <h3 class="text-sm font-bold text-ink">
+              ${adminLocal.katEditId ? 'Ubah Kategori Barang' : 'Tambah Kategori Baru'}
+            </h3>
+            <button type="button" data-kat-cancel class="admin-icon-btn" aria-label="Tutup form" title="Tutup">
+              ${icons.x('icon-14')}
+            </button>
+          </div>
+          <div class="admin-inline-form__fields admin-inline-form__fields--2">
+            <div>
+              <label for="admin-kat-nama" class="admin-field-label">Nama Kategori</label>
+              <input
+                type="text"
+                id="admin-kat-nama"
+                value="${escHtml(adminLocal.katNama)}"
+                placeholder="Mis. Aksesori Lab, Peralatan Kuliah"
+                class="field-input"
+              />
+              <p id="err-admin-kat-nama" class="field-error hidden" role="alert"></p>
+            </div>
+            <div>
+              <label for="admin-kat-clay" class="admin-field-label">Grup Ikon</label>
+              <select id="admin-kat-clay" class="field-select">
+                ${CLAY_KEYS.map(
+                  (c) => `<option value="${c.value}" ${adminLocal.katClay === c.value ? 'selected' : ''}>${c.label}</option>`
+                ).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="admin-inline-form__foot">
+            <button type="button" data-kat-cancel class="secondary-btn admin-btn-sm">Batal</button>
+            <button type="submit" ${adminLocal.katSaving ? 'disabled' : ''} class="primary-btn admin-btn-sm">
+              ${adminLocal.katSaving ? 'Menyimpan...' : adminLocal.katEditId ? 'Simpan Perubahan' : 'Simpan Kategori'}
+            </button>
+          </div>
+        </form>
+      `
+      : ''
+    : adminLocal.pelFormOpen
+      ? `
+        <form id="admin-pel-form" novalidate class="admin-inline-form">
+          <div class="admin-inline-form__head">
+            <h3 class="text-sm font-bold text-ink">
+              ${adminLocal.pelEditId ? 'Ubah Data Pelapor' : 'Tambah Data Pelapor'}
+            </h3>
+            <button type="button" data-pel-cancel class="admin-icon-btn" aria-label="Tutup form" title="Tutup">
+              ${icons.x('icon-14')}
+            </button>
+          </div>
+          <div class="admin-inline-form__fields admin-inline-form__fields--3">
+            <div>
+              <label for="admin-pel-nama" class="admin-field-label">Nama Lengkap</label>
+              <input
+                type="text"
+                id="admin-pel-nama"
+                value="${escHtml(adminLocal.pelNama)}"
+                placeholder="Mis. Ahmad Fauzi"
+                class="field-input"
+              />
+              <p id="err-admin-pel-nama" class="field-error hidden" role="alert"></p>
+            </div>
+            <div>
+              <label for="admin-pel-nim" class="admin-field-label">NIM / NIP</label>
+              <input
+                type="text"
+                id="admin-pel-nim"
+                value="${escHtml(adminLocal.pelNim)}"
+                placeholder="Mis. 33126057"
+                class="field-input font-mono-id"
+              />
+              <p id="err-admin-pel-nim" class="field-error hidden" role="alert"></p>
+            </div>
+            <div>
+              <label for="admin-pel-kontak" class="admin-field-label">Kontak (HP / Email)</label>
+              <input
+                type="text"
+                id="admin-pel-kontak"
+                value="${escHtml(adminLocal.pelKontak)}"
+                placeholder="0812xxxxxxxx atau email"
+                class="field-input font-mono-id"
+              />
+              <p id="err-admin-pel-kontak" class="field-error hidden" role="alert"></p>
+            </div>
+          </div>
+          <div class="admin-inline-form__foot">
+            <button type="button" data-pel-cancel class="secondary-btn admin-btn-sm">Batal</button>
+            <button type="submit" ${adminLocal.pelSaving ? 'disabled' : ''} class="primary-btn admin-btn-sm">
+              ${adminLocal.pelSaving ? 'Menyimpan...' : adminLocal.pelEditId ? 'Simpan Perubahan' : 'Simpan Pelapor'}
+            </button>
+          </div>
+        </form>
+      `
+      : '';
+
+  const tableHtml = isKat
+    ? `
+      <div class="data-table-wrap">
+        <table class="admin-table" style="min-width:540px;">
+          <thead>
+            <tr>
+              <th>Nama Kategori</th>
+              <th>Jumlah Laporan</th>
+              <th class="text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              kategori.length === 0
+                ? `<tr><td colspan="3" class="admin-table-empty text-sm text-muted">Belum ada kategori barang.</td></tr>`
+                : kategori
+                    .map((k) => {
+                      const count = allReports.filter((r) => r.id_kategori === k.id_kategori).length;
+                      return `
+                        <tr>
+                          <td>
+                            <div class="flex items-center gap-3">
+                              ${renderClayBadge(k.clay_key || 'other', 24)}
+                              <span class="text-sm font-semibold text-ink">${escHtml(k.nama_kategori)}</span>
+                            </div>
+                          </td>
+                          <td class="font-mono-id text-sm font-semibold text-ink">${count}</td>
+                          <td class="text-right">
+                            <div class="admin-row-actions">
+                              <button
+                                type="button"
+                                data-kat-edit="${k.id_kategori}"
+                                class="admin-icon-btn"
+                                title="Edit kategori"
+                                aria-label="Edit ${escHtml(k.nama_kategori)}"
+                              >
+                                ${icons.edit3('icon-15')}
+                              </button>
+                              <button
+                                type="button"
+                                data-kat-delete="${k.id_kategori}"
+                                class="admin-icon-btn admin-icon-btn--danger"
+                                title="Hapus kategori"
+                                aria-label="Hapus ${escHtml(k.nama_kategori)}"
+                              >
+                                ${icons.trash2('icon-15')}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    })
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+    `
+    : `
+      <div class="admin-sub-search">
+        <div class="admin-search-wrap" style="max-width:340px;">
+          <span class="admin-search-wrap__icon">${icons.search('icon-15')}</span>
+          <input
+            type="search"
+            id="admin-pel-search"
+            value="${escHtml(adminLocal.pelSearch)}"
+            placeholder="Cari nama, NIM, atau kontak pelapor..."
+            class="field-input admin-search-input"
+          />
+        </div>
+      </div>
+      <div class="data-table-wrap">
+        <table class="admin-table" style="min-width:640px;">
+          <thead>
+            <tr>
+              <th>Nama &amp; NIM</th>
+              <th>Kontak</th>
+              <th>Total Laporan</th>
+              <th class="text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="admin-pel-tbody">
+            ${renderPelaporRows(pelapor, allReports)}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+  return `
+    <section class="admin-panel-card" aria-label="Data master kampus">
+      <div class="admin-master-bar">
+        <div role="tablist" aria-label="Pilih tabel data master" class="admin-segmented">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${isKat ? 'true' : 'false'}"
+            data-master-sub="kategori"
+            class="admin-segmented__btn ${isKat ? 'is-active' : ''}"
+          >
+            <span>Kategori Barang</span>
+            <span class="font-mono-id admin-segmented__count">${kategori.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${!isKat ? 'true' : 'false'}"
+            data-master-sub="pelapor"
+            class="admin-segmented__btn ${!isKat ? 'is-active' : ''}"
+          >
+            <span>Data Pelapor</span>
+            <span class="font-mono-id admin-segmented__count">${pelapor.length}</span>
+          </button>
+        </div>
+
+        <button type="button" data-master-add class="primary-btn admin-btn-sm">
+          ${icons.plus('icon-15')}
+          <span>${isKat ? 'Tambah Kategori' : 'Tambah Pelapor'}</span>
+        </button>
+      </div>
+
+      ${formHtml}
+      ${tableHtml}
+    </section>
+  `;
+}
+
+/* ==================== TAB 4: REKAP & CETAK ==================== */
+function getRekapFiltered(allReports) {
+  return (allReports || []).filter(
+    (l) =>
+      (!adminLocal.appliedFrom || l.tanggal >= adminLocal.appliedFrom) &&
+      (!adminLocal.appliedTo || l.tanggal <= adminLocal.appliedTo)
+  );
+}
+
+function renderRekapTab(state) {
+  const filtered = getRekapFiltered(state.allReports);
+  const rekap = computeRekapLocal(
+    state.allReports,
+    state.kategori,
+    adminLocal.appliedFrom,
+    adminLocal.appliedTo
+  );
+  const total = rekap.total || 0;
+  const hilangPct = total > 0 ? Math.round((rekap.hilang / total) * 100) : 0;
+  const topKat = [...(rekap.byKategori || [])]
+    .sort((a, b) => Number(b.count ?? b.jumlah ?? 0) - Number(a.count ?? a.jumlah ?? 0))
+    .find((k) => Number(k.count ?? k.jumlah ?? 0) > 0);
+  const topGedung = [...(rekap.byGedung || [])]
+    .sort((a, b) => Number(b.count ?? b.jumlah ?? 0) - Number(a.count ?? a.jumlah ?? 0))
+    .find((g) => Number(g.count ?? g.jumlah ?? 0) > 0);
+  const hasDateFilter = Boolean(adminLocal.appliedFrom || adminLocal.appliedTo);
+
+  return `
+    <div class="flex-col gap-5">
+      <section class="admin-panel-card admin-rekap-bar" aria-label="Filter dan ekspor rekap">
+        <div class="admin-rekap-dates">
+          <div class="admin-date-field">
+            <label for="admin-rekap-from" class="admin-micro-label">Dari Tanggal</label>
+            <input type="date" id="admin-rekap-from" value="${escHtml(adminLocal.draftFrom)}" class="field-input admin-date-input" />
+          </div>
+          <div class="admin-date-field">
+            <label for="admin-rekap-to" class="admin-micro-label">Sampai Tanggal</label>
+            <input type="date" id="admin-rekap-to" value="${escHtml(adminLocal.draftTo)}" class="field-input admin-date-input" />
+          </div>
+          <div class="admin-rekap-apply-group">
+            <button type="button" data-rekap-apply class="secondary-btn admin-btn-sm">Terapkan</button>
+            ${
+              hasDateFilter || adminLocal.draftFrom || adminLocal.draftTo
+                ? `<button type="button" data-rekap-reset class="text-link-btn text-xs">Reset</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="admin-rekap-exports">
+          <button type="button" data-rekap-csv class="secondary-btn admin-btn-sm">
+            ${icons.download('icon-15')}
+            <span>Unduh CSV</span>
+          </button>
+          <button type="button" data-rekap-pdf class="primary-btn admin-btn-sm">
+            ${icons.printer('icon-15')}
+            <span>Cetak Rekap PDF</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="admin-rekap-summary" aria-label="Ringkasan statistik laporan">
+        <div class="admin-summary-card">
+          <p class="admin-micro-label">Hilang vs Ditemukan</p>
+          <div class="admin-split-nums">
+            <div>
+              <span class="font-mono-id admin-summary-big text-ink">${rekap.hilang}</span>
+              <span class="meta-mono block">Hilang</span>
+            </div>
+            <div class="text-right">
+              <span class="font-mono-id admin-summary-big text-ink">${rekap.ditemukan}</span>
+              <span class="meta-mono block">Ditemukan</span>
+            </div>
+          </div>
+          <div class="admin-ratio-bar" aria-hidden="true">
+            <span class="admin-ratio-bar__fill" style="width:${hilangPct}%;"></span>
+          </div>
+        </div>
+
+        <div class="admin-summary-card">
+          <div class="flex items-center justify-between gap-2">
+            <p class="admin-micro-label">Status Penyelesaian</p>
+            <span class="font-mono-id text-xs font-semibold text-ink">${rekap.resolutionRate}% selesai</span>
+          </div>
+          <dl class="admin-mini-dl">
+            <div class="admin-mini-dl__row"><dt>Aktif</dt><dd class="font-mono-id">${rekap.aktif}</dd></div>
+            <div class="admin-mini-dl__row"><dt>Cocok/Ditemukan</dt><dd class="font-mono-id">${rekap.cocok}</dd></div>
+            <div class="admin-mini-dl__row"><dt>Dikembalikan</dt><dd class="font-mono-id">${rekap.dikembalikan}</dd></div>
+            <div class="admin-mini-dl__row"><dt>Ditutup</dt><dd class="font-mono-id">${rekap.ditutup}</dd></div>
+          </dl>
+        </div>
+
+        <div class="admin-summary-card">
+          <p class="admin-micro-label">Total Terdata</p>
+          <p class="font-mono-id admin-summary-hero text-ink">${rekap.total}</p>
+          <p class="meta-mono">
+            ${
+              topKat
+                ? `Terbanyak: ${escHtml(topKat.nama_kategori)} (${Number(topKat.count ?? topKat.jumlah ?? 0)})`
+                : 'Belum ada data pada periode ini'
+            }
+          </p>
+          <p class="meta-mono">
+            ${
+              topGedung
+                ? `Area utama: ${escHtml(topGedung.gedung)} (${Number(topGedung.count ?? topGedung.jumlah ?? 0)})`
+                : 'Periode seluruh waktu'
+            }
+          </p>
+        </div>
+      </section>
+
+      <section class="admin-panel-card" aria-label="Pratinjau tabel rekap laporan">
+        <div class="admin-table-card-head">
+          <span class="text-sm font-semibold text-ink">Pratinjau Laporan (${filtered.length})</span>
+          <span class="meta-mono">
+            ${
+              hasDateFilter
+                ? `${adminLocal.appliedFrom ? formatTanggalID(adminLocal.appliedFrom) : 'Awal'} — ${adminLocal.appliedTo ? formatTanggalID(adminLocal.appliedTo) : 'Sekarang'}`
+                : 'Semua periode'
+            }
+          </span>
+        </div>
+
+        <div class="data-table-wrap">
+          <table class="admin-table" style="min-width:740px;">
+            <thead>
+              <tr>
+                <th>Kode</th>
+                <th>Barang</th>
+                <th>Tipe</th>
+                <th>Kategori</th>
+                <th>Lokasi</th>
+                <th>Tanggal</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                filtered.length === 0
+                  ? `<tr>
+                      <td colspan="7" class="admin-table-empty">
+                        <div class="admin-empty-inline">
+                          ${renderEmptyMagnifierSvg()}
+                          <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
+                          <p class="mt-1 text-xs text-muted">Tidak ada laporan pada rentang tanggal tersebut.</p>
+                        </div>
+                      </td>
+                    </tr>`
+                  : filtered
+                      .map(
+                        (r) => `
+                        <tr>
+                          <td class="font-mono-id text-xs font-semibold text-ink">#${escHtml(r.kode_laporan)}</td>
+                          <td class="text-sm font-semibold text-ink">${escHtml(r.nama_barang)}</td>
+                          <td>${renderTipeBadge(r.tipe)}</td>
+                          <td class="text-xs text-muted">${escHtml(getReportKategoriLabel(r))}</td>
+                          <td class="text-xs text-muted">${escHtml(r.lokasi)}</td>
+                          <td class="meta-mono">${escHtml(formatTanggalID(r.tanggal))}</td>
+                          <td>${renderCaseStatusBadge(r.status)}</td>
+                        </tr>
+                      `
+                      )
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+/* ==================== MAIN WORKSPACE SHELL ==================== */
+export function renderAdminWorkspace(state) {
+  const reports = state.allReports || [];
+  const claims = state.claims || [];
+  const activeTab = normalizeAdminTab(state.adminView);
+
+  const byId = new Map(reports.map((r) => [r.id_laporan, r]));
+  const pending = claims
+    .filter((c) => (c.status || 'Menunggu') === 'Menunggu' && byId.has(c.id_laporan))
+    .sort((a, b) => String(a.diajukan).localeCompare(String(b.diajukan)));
+
+  const approvedClaimByReport = new Map();
+  claims.forEach((c) => {
+    if (c.status === 'Disetujui' && !approvedClaimByReport.has(c.id_laporan)) {
+      approvedClaimByReport.set(c.id_laporan, c);
+    }
+  });
+
+  const activeReportsCount = reports.filter(
+    (r) => r.status === 'Aktif' || r.status === 'Cocok/Ditemukan'
+  ).length;
+  const returnedCount = reports.filter((r) => r.status === 'Dikembalikan').length;
+  const totalCasesCount = reports.length;
+
+  const stats = [
+    { label: 'Menunggu Klaim', value: pending.length, alert: pending.length > 0 },
+    { label: 'Laporan Aktif', value: activeReportsCount, alert: false },
+    { label: 'Dikembalikan', value: returnedCount, alert: false },
+    { label: 'Total Kasus', value: totalCasesCount, alert: false },
+  ];
+
+  let bodyHtml = '';
+  if (activeTab === 'verifikasi') {
+    bodyHtml = renderVerifikasiTab(state, pending, byId);
+  } else if (activeTab === 'laporan') {
+    bodyHtml = renderLaporanTab(state, approvedClaimByReport);
+  } else if (activeTab === 'master') {
+    bodyHtml = renderMasterTab(state);
+  } else {
+    bodyHtml = renderRekapTab(state);
+  }
+
+  return `
+    <main class="page-container admin-wrap" data-admin-root>
+      <header class="admin-page-head">
+        <div class="min-w-0">
+          <h1 class="admin-page-title">Pos Keamanan</h1>
+          <p class="admin-page-subtitle">Verifikasi klaim, kelola data kampus, dan rekap laporan.</p>
+        </div>
+        <button
+          type="button"
+          data-admin-reset-demo
+          class="admin-utility-btn no-print"
+          title="Kembalikan data simulasi ke kondisi awal"
+        >
+          ${icons.refreshCw('icon-14')}
+          <span>Reset Demo</span>
+        </button>
+      </header>
+
+      <dl class="admin-stat-bar" aria-label="Ringkasan operasional Pos Keamanan">
+        ${stats
+          .map(
+            (s) => `
+            <div class="admin-stat-cell">
+              <dt class="admin-stat-label">
+                ${s.alert ? `<span class="admin-stat-dot" aria-hidden="true"></span>` : ''}
+                <span>${s.label}</span>
+              </dt>
+              <dd class="font-mono-id admin-stat-val">${s.value}</dd>
+            </div>
+          `
+          )
+          .join('')}
+      </dl>
+
+      <nav class="admin-tabs no-print" aria-label="Menu Pos Keamanan">
+        ${TABS.map((t) => {
+          const active = activeTab === t.key;
+          const showDot = t.key === 'verifikasi' && pending.length > 0;
+          return `
+            <button
+              type="button"
+              data-admin-tab="${t.key}"
+              ${active ? 'aria-current="page"' : ''}
+              class="admin-tab-btn ${active ? 'is-active' : ''}"
+            >
+              <span>${t.label}</span>
+              ${
+                showDot
+                  ? `<span class="admin-tab-dot font-mono-id" aria-label="${pending.length} menunggu">${pending.length}</span>`
+                  : ''
+              }
+            </button>
+          `;
+        }).join('')}
+      </nav>
+
+      <div data-admin-view-body>
+        ${bodyHtml}
+      </div>
+    </main>
+  `;
+}
+
+/* ==================== EVENT BINDINGS ==================== */
 export function bindAdminWorkspace(container, state, handlers) {
   const root = container.querySelector('[data-admin-root]');
   if (!root) return;
@@ -492,42 +1147,46 @@ export function bindAdminWorkspace(container, state, handlers) {
     bindAdminWorkspace(container, state, handlers);
   };
 
-  root.querySelectorAll('[data-admin-nav]').forEach((btn) => {
+  // Top utility: Reset Demo
+  const resetDemoBtn = root.querySelector('[data-admin-reset-demo]');
+  if (resetDemoBtn) {
+    resetDemoBtn.addEventListener('click', () => handlers.onResetDemoData());
+  }
+
+  // Horizontal underline tabs
+  root.querySelectorAll('[data-admin-tab], [data-admin-tab-jump]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const next = btn.getAttribute('data-admin-nav');
-      adminLocal.rejecting = false;
-      adminLocal.reason = '';
+      const next = btn.getAttribute('data-admin-tab') || btn.getAttribute('data-admin-tab-jump');
+      adminLocal.note = '';
       handlers.onChangeView(next);
     });
   });
 
-  const exportBtn = root.querySelector('[data-admin-export-rekap]');
-  if (exportBtn) {
-    exportBtn.addEventListener('click', () => {
-      const rekap = computeRekapLocal(state.allReports, state.kategori);
-      if (!printRekap(rekap, state.allReports)) {
-        handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mengekspor PDF.', 'err');
-      }
-    });
-  }
+  const activeTab = normalizeAdminTab(state.adminView);
 
-  const logoutBtn = root.querySelector('[data-admin-logout]');
-  if (logoutBtn) logoutBtn.addEventListener('click', () => handlers.onLogout());
+  /* ---------- TAB 1: VERIFIKASI KLAIM ---------- */
+  if (activeTab === 'verifikasi') {
+    const printLastBtn = root.querySelector('[data-admin-print-last]');
+    if (printLastBtn && adminLocal.lastApproved) {
+      printLastBtn.addEventListener('click', () => {
+        const { report, claim } = adminLocal.lastApproved;
+        if (!printHandover(report, claim, state.session.nama)) {
+          handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mencetak Berita Acara.', 'err');
+        }
+      });
+    }
+    const dismissLastBtn = root.querySelector('[data-admin-dismiss-last]');
+    if (dismissLastBtn) {
+      dismissLastBtn.addEventListener('click', () => {
+        adminLocal.lastApproved = null;
+        rerenderAll();
+      });
+    }
 
-  const settingsBtn = root.querySelector('[data-admin-open-settings]');
-  if (settingsBtn) settingsBtn.addEventListener('click', () => handlers.onOpenSettings?.());
-
-  const feedBtn = root.querySelector('[data-admin-open-feed]');
-  if (feedBtn) feedBtn.addEventListener('click', () => handlers.onOpenFeed());
-
-  const view = state.adminView || 'antrean';
-
-  if (view === 'antrean') {
     root.querySelectorAll('[data-select-claim]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.selectedClaimId = Number(btn.getAttribute('data-select-claim'));
-        adminLocal.rejecting = false;
-        adminLocal.reason = '';
+        adminLocal.note = '';
         rerenderAll();
       });
     });
@@ -552,75 +1211,468 @@ export function bindAdminWorkspace(container, state, handlers) {
         });
       });
 
+      const noteInput = root.querySelector('#admin-claim-note');
+      if (noteInput) {
+        noteInput.addEventListener('input', (e) => {
+          adminLocal.note = e.target.value;
+        });
+      }
+
       const approveBtn = root.querySelector('[data-admin-approve]');
       if (approveBtn) {
-        approveBtn.addEventListener('click', () => {
+        approveBtn.addEventListener('click', async () => {
+          if (adminLocal.deciding) return;
           const cek = { ...EMPTY_CEK, ...(selected.cek || {}) };
           const checkedCount = Object.values(cek).filter(Boolean).length;
           if (!cek.ktm || checkedCount < 3) return;
-          const printed = printHandover(selectedReport, { ...selected, cek }, state.session.nama);
-          if (!printed) {
-            handlers.onNotify('Pop-up diblokir. Bukti serah terima bisa dicetak ulang dari Arsip.', 'info');
+
+          adminLocal.deciding = true;
+          approveBtn.disabled = true;
+          const snapshot = { report: { ...selectedReport }, claim: { ...selected, cek } };
+          const note = adminLocal.note.trim();
+          const ok = await handlers.onDecision(selected, 'approve', note);
+          adminLocal.deciding = false;
+          if (ok !== false) {
+            adminLocal.note = '';
+            adminLocal.lastApproved = snapshot;
+            rerenderAll();
+          } else {
+            approveBtn.disabled = false;
           }
-          handlers.onDecision(selected, 'approve');
         });
       }
 
-      const startReject = root.querySelector('[data-admin-start-reject]');
-      if (startReject) {
-        startReject.addEventListener('click', () => {
-          adminLocal.rejecting = true;
-          rerenderAll();
-        });
-      }
-
-      const cancelReject = root.querySelector('[data-admin-cancel-reject]');
-      if (cancelReject) {
-        cancelReject.addEventListener('click', () => {
-          adminLocal.rejecting = false;
-          adminLocal.reason = '';
-          rerenderAll();
-        });
-      }
-
-      const reasonTa = root.querySelector('#reject-reason');
-      if (reasonTa) {
-        reasonTa.addEventListener('input', (e) => {
-          adminLocal.reason = e.target.value;
-        });
-      }
-
-      const confirmReject = root.querySelector('[data-admin-confirm-reject]');
-      if (confirmReject) {
-        confirmReject.addEventListener('click', () => {
-          const reason = adminLocal.reason.trim();
-          adminLocal.rejecting = false;
-          adminLocal.reason = '';
-          handlers.onDecision(selected, 'reject', reason);
+      const rejectBtn = root.querySelector('[data-admin-reject]');
+      if (rejectBtn) {
+        rejectBtn.addEventListener('click', async () => {
+          if (adminLocal.deciding) return;
+          adminLocal.deciding = true;
+          rejectBtn.disabled = true;
+          const note = adminLocal.note.trim();
+          const ok = await handlers.onDecision(selected, 'reject', note);
+          adminLocal.deciding = false;
+          if (ok !== false) {
+            adminLocal.note = '';
+            rerenderAll();
+          } else {
+            rejectBtn.disabled = false;
+          }
         });
       }
     }
-  } else if (view === 'arsip') {
-    root.querySelectorAll('[data-archive-print]').forEach((btn) => {
+    return;
+  }
+
+  /* ---------- TAB 2: KELOLA LAPORAN ---------- */
+  if (activeTab === 'laporan') {
+    const approvedClaimByReport = new Map();
+    (state.claims || []).forEach((c) => {
+      if (c.status === 'Disetujui' && !approvedClaimByReport.has(c.id_laporan)) {
+        approvedClaimByReport.set(c.id_laporan, c);
+      }
+    });
+
+    const newRepBtn = root.querySelector('[data-admin-new-report]');
+    if (newRepBtn) newRepBtn.addEventListener('click', () => handlers.onOpenNewReport());
+
+    const tbody = root.querySelector('#admin-rep-tbody');
+
+    const bindRowEvents = () => {
+      if (!tbody) return;
+      tbody.querySelectorAll('[data-rep-status]').forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          handlers.onUpdateStatus(Number(sel.getAttribute('data-rep-status')), e.target.value);
+        });
+      });
+      tbody.querySelectorAll('[data-rep-detail]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          handlers.onInspectReport(Number(btn.getAttribute('data-rep-detail')));
+        });
+      });
+      tbody.querySelectorAll('[data-rep-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const r = state.allReports.find((item) => item.id_laporan === Number(btn.getAttribute('data-rep-edit')));
+          if (r) handlers.onEditReport(r);
+        });
+      });
+      tbody.querySelectorAll('[data-rep-print]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const repId = Number(btn.getAttribute('data-rep-print'));
+          const r = state.allReports.find((item) => item.id_laporan === repId);
+          const c = approvedClaimByReport.get(repId);
+          if (r && c && !printHandover(r, c, state.session.nama)) {
+            handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mencetak Berita Acara.', 'err');
+          }
+        });
+      });
+      tbody.querySelectorAll('[data-rep-delete]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const r = state.allReports.find((item) => item.id_laporan === Number(btn.getAttribute('data-rep-delete')));
+          if (r) handlers.onRequestDeleteReport(r);
+        });
+      });
+      const resetBtn = tbody.querySelector('[data-rep-reset]');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          adminLocal.repQuery = '';
+          adminLocal.repTipe = '';
+          adminLocal.repStatus = '';
+          rerenderAll();
+        });
+      }
+    };
+
+    const patchRows = () => {
+      if (!tbody) return;
+      const filtered = filterAdminReports(state.allReports);
+      tbody.innerHTML = renderLaporanRows(filtered, approvedClaimByReport);
+      bindRowEvents();
+    };
+
+    bindRowEvents();
+
+    const searchInput = root.querySelector('#admin-rep-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        adminLocal.repQuery = e.target.value;
+        patchRows();
+      });
+    }
+    const tipeSel = root.querySelector('#admin-rep-tipe');
+    if (tipeSel) {
+      tipeSel.addEventListener('change', (e) => {
+        adminLocal.repTipe = e.target.value;
+        patchRows();
+      });
+    }
+    const statusSel = root.querySelector('#admin-rep-status');
+    if (statusSel) {
+      statusSel.addEventListener('change', (e) => {
+        adminLocal.repStatus = e.target.value;
+        patchRows();
+      });
+    }
+    return;
+  }
+
+  /* ---------- TAB 3: DATA MASTER ---------- */
+  if (activeTab === 'master') {
+    root.querySelectorAll('[data-master-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const repId = Number(btn.getAttribute('data-archive-print'));
-        const r = state.allReports.find((item) => item.id_laporan === repId);
-        const c = state.claims.find((cl) => cl.id_laporan === repId && cl.status === 'Disetujui');
-        if (r && c && !printHandover(r, c, state.session.nama)) {
-          handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mencetak.', 'err');
-        }
+        adminLocal.masterSub = btn.getAttribute('data-master-sub');
+        rerenderAll();
       });
     });
-  } else {
-    const tabMap = {
-      log: 'moderasi',
-      statistik: 'rekap',
-      kategori: 'kategori',
-      pelapor: 'pelapor',
-    };
-    const embeddedTab = tabMap[view];
-    if (embeddedTab) {
-      bindEmbeddedAdminTab(embeddedTab, root, state, handlers, rerenderAll);
+
+    const addBtn = root.querySelector('[data-master-add]');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        if (adminLocal.masterSub === 'kategori') {
+          adminLocal.katFormOpen = true;
+          adminLocal.katEditId = null;
+          adminLocal.katNama = '';
+          adminLocal.katClay = 'other';
+        } else {
+          adminLocal.pelFormOpen = true;
+          adminLocal.pelEditId = null;
+          adminLocal.pelNama = '';
+          adminLocal.pelNim = '';
+          adminLocal.pelKontak = '';
+        }
+        rerenderAll();
+      });
     }
+
+    if (adminLocal.masterSub === 'kategori') {
+      const form = root.querySelector('#admin-kat-form');
+      const namaEl = root.querySelector('#admin-kat-nama');
+      const clayEl = root.querySelector('#admin-kat-clay');
+      const errNama = root.querySelector('#err-admin-kat-nama');
+
+      const validateKatNama = () => {
+        const val = (namaEl?.value || '').trim();
+        const msg = val.length < 2 ? 'Nama kategori minimal 2 karakter.' : '';
+        setFieldError(namaEl, errNama, msg);
+        return !msg;
+      };
+
+      if (namaEl) {
+        namaEl.addEventListener('input', (e) => {
+          adminLocal.katNama = e.target.value;
+          if (namaEl.getAttribute('aria-invalid') === 'true') validateKatNama();
+        });
+        namaEl.addEventListener('blur', validateKatNama);
+      }
+      if (clayEl) {
+        clayEl.addEventListener('change', (e) => {
+          adminLocal.katClay = e.target.value;
+        });
+      }
+      root.querySelectorAll('[data-kat-cancel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          adminLocal.katFormOpen = false;
+          adminLocal.katEditId = null;
+          adminLocal.katNama = '';
+          adminLocal.katClay = 'other';
+          rerenderAll();
+        });
+      });
+
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (adminLocal.katSaving) return;
+          if (!validateKatNama()) {
+            namaEl?.focus();
+            return;
+          }
+          adminLocal.katSaving = true;
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Menyimpan...';
+          }
+          const ok = adminLocal.katEditId
+            ? await handlers.onUpdateKategori(adminLocal.katEditId, adminLocal.katNama.trim(), adminLocal.katClay)
+            : await handlers.onAddKategori(adminLocal.katNama.trim(), adminLocal.katClay);
+          adminLocal.katSaving = false;
+          if (ok) {
+            adminLocal.katFormOpen = false;
+            adminLocal.katEditId = null;
+            adminLocal.katNama = '';
+            adminLocal.katClay = 'other';
+          } else if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = adminLocal.katEditId ? 'Simpan Perubahan' : 'Simpan Kategori';
+          }
+        });
+      }
+
+      root.querySelectorAll('[data-kat-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = state.kategori.find((item) => item.id_kategori === Number(btn.getAttribute('data-kat-edit')));
+          if (!k) return;
+          adminLocal.katFormOpen = true;
+          adminLocal.katEditId = k.id_kategori;
+          adminLocal.katNama = k.nama_kategori;
+          adminLocal.katClay = k.clay_key || 'other';
+          rerenderAll();
+        });
+      });
+
+      root.querySelectorAll('[data-kat-delete]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = state.kategori.find((item) => item.id_kategori === Number(btn.getAttribute('data-kat-delete')));
+          if (k) handlers.onRequestDeleteKategori(k);
+        });
+      });
+    } else {
+      const form = root.querySelector('#admin-pel-form');
+      const namaEl = root.querySelector('#admin-pel-nama');
+      const nimEl = root.querySelector('#admin-pel-nim');
+      const kontakEl = root.querySelector('#admin-pel-kontak');
+      const errNama = root.querySelector('#err-admin-pel-nama');
+      const errNim = root.querySelector('#err-admin-pel-nim');
+      const errKontak = root.querySelector('#err-admin-pel-kontak');
+
+      const vNama = () => {
+        const msg = (namaEl?.value || '').trim().length < 3 ? 'Nama pelapor minimal 3 karakter.' : '';
+        setFieldError(namaEl, errNama, msg);
+        return !msg;
+      };
+      const vNim = () => {
+        const msg = (nimEl?.value || '').trim().length < 4 ? 'NIM/NIP minimal 4 karakter.' : '';
+        setFieldError(nimEl, errNim, msg);
+        return !msg;
+      };
+      const vKontak = () => {
+        const val = (kontakEl?.value || '').trim();
+        const msg = !isValidKontak(val) ? 'Masukkan nomor HP (08.../62...) atau email valid.' : '';
+        setFieldError(kontakEl, errKontak, msg);
+        return !msg;
+      };
+
+      if (namaEl) {
+        namaEl.addEventListener('input', (e) => {
+          adminLocal.pelNama = e.target.value;
+          if (namaEl.getAttribute('aria-invalid') === 'true') vNama();
+        });
+        namaEl.addEventListener('blur', vNama);
+      }
+      if (nimEl) {
+        nimEl.addEventListener('input', (e) => {
+          adminLocal.pelNim = e.target.value;
+          if (nimEl.getAttribute('aria-invalid') === 'true') vNim();
+        });
+        nimEl.addEventListener('blur', vNim);
+      }
+      if (kontakEl) {
+        kontakEl.addEventListener('input', (e) => {
+          adminLocal.pelKontak = e.target.value;
+          if (kontakEl.getAttribute('aria-invalid') === 'true') vKontak();
+        });
+        kontakEl.addEventListener('blur', vKontak);
+      }
+
+      root.querySelectorAll('[data-pel-cancel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          adminLocal.pelFormOpen = false;
+          adminLocal.pelEditId = null;
+          adminLocal.pelNama = '';
+          adminLocal.pelNim = '';
+          adminLocal.pelKontak = '';
+          rerenderAll();
+        });
+      });
+
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (adminLocal.pelSaving) return;
+          const ok1 = vNama();
+          const ok2 = vNim();
+          const ok3 = vKontak();
+          if (!ok1 || !ok2 || !ok3) return;
+
+          adminLocal.pelSaving = true;
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Menyimpan...';
+          }
+          const payload = {
+            nama: adminLocal.pelNama.trim(),
+            nim: adminLocal.pelNim.trim(),
+            kontak: adminLocal.pelKontak.trim(),
+          };
+          const ok = adminLocal.pelEditId
+            ? await handlers.onUpdatePelapor(adminLocal.pelEditId, payload)
+            : await handlers.onAddPelapor(payload);
+          adminLocal.pelSaving = false;
+          if (ok) {
+            adminLocal.pelFormOpen = false;
+            adminLocal.pelEditId = null;
+            adminLocal.pelNama = '';
+            adminLocal.pelNim = '';
+            adminLocal.pelKontak = '';
+          } else if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = adminLocal.pelEditId ? 'Simpan Perubahan' : 'Simpan Pelapor';
+          }
+        });
+      }
+
+      const pelTbody = root.querySelector('#admin-pel-tbody');
+      const bindPelRows = () => {
+        if (!pelTbody) return;
+        pelTbody.querySelectorAll('[data-pel-edit]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const p = state.pelapor.find((item) => item.id_pelapor === Number(btn.getAttribute('data-pel-edit')));
+            if (!p) return;
+            adminLocal.pelFormOpen = true;
+            adminLocal.pelEditId = p.id_pelapor;
+            adminLocal.pelNama = p.nama;
+            adminLocal.pelNim = p.nim;
+            adminLocal.pelKontak = p.kontak;
+            rerenderAll();
+          });
+        });
+        pelTbody.querySelectorAll('[data-pel-delete]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const p = state.pelapor.find((item) => item.id_pelapor === Number(btn.getAttribute('data-pel-delete')));
+            if (p) handlers.onRequestDeletePelapor(p);
+          });
+        });
+        const resetPel = pelTbody.querySelector('[data-pel-reset]');
+        if (resetPel) {
+          resetPel.addEventListener('click', () => {
+            adminLocal.pelSearch = '';
+            rerenderAll();
+          });
+        }
+      };
+
+      bindPelRows();
+
+      const pelSearchInput = root.querySelector('#admin-pel-search');
+      if (pelSearchInput) {
+        pelSearchInput.addEventListener('input', (e) => {
+          adminLocal.pelSearch = e.target.value;
+          if (pelTbody) {
+            pelTbody.innerHTML = renderPelaporRows(state.pelapor, state.allReports);
+            bindPelRows();
+          }
+        });
+      }
+    }
+    return;
+  }
+
+  /* ---------- TAB 4: REKAP & CETAK ---------- */
+  const fromEl = root.querySelector('#admin-rekap-from');
+  const toEl = root.querySelector('#admin-rekap-to');
+  if (fromEl) {
+    fromEl.addEventListener('change', (e) => {
+      adminLocal.draftFrom = e.target.value;
+    });
+  }
+  if (toEl) {
+    toEl.addEventListener('change', (e) => {
+      adminLocal.draftTo = e.target.value;
+    });
+  }
+
+  const applyBtn = root.querySelector('[data-rekap-apply]');
+  if (applyBtn) {
+    applyBtn.addEventListener('click', () => {
+      adminLocal.appliedFrom = adminLocal.draftFrom;
+      adminLocal.appliedTo = adminLocal.draftTo;
+      rerenderAll();
+    });
+  }
+
+  const resetBtn = root.querySelector('[data-rekap-reset]');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      adminLocal.draftFrom = '';
+      adminLocal.draftTo = '';
+      adminLocal.appliedFrom = '';
+      adminLocal.appliedTo = '';
+      rerenderAll();
+    });
+  }
+
+  const csvBtn = root.querySelector('[data-rekap-csv]');
+  if (csvBtn) {
+    csvBtn.addEventListener('click', () => {
+      const filtered = getRekapFiltered(state.allReports);
+      if (filtered.length === 0) {
+        handlers.onNotify('Tidak ada data laporan pada rentang tanggal yang dipilih.', 'info');
+        return;
+      }
+      exportReportsCSV(filtered);
+      handlers.onNotify(`Rekap CSV (${filtered.length} laporan) berhasil diunduh.`, 'ok');
+    });
+  }
+
+  const pdfBtn = root.querySelector('[data-rekap-pdf]');
+  if (pdfBtn) {
+    pdfBtn.addEventListener('click', () => {
+      const filtered = getRekapFiltered(state.allReports);
+      const rekap = computeRekapLocal(
+        state.allReports,
+        state.kategori,
+        adminLocal.appliedFrom,
+        adminLocal.appliedTo
+      );
+      if (
+        !printRekap(rekap, filtered, {
+          fromDate: adminLocal.appliedFrom,
+          toDate: adminLocal.appliedTo,
+        })
+      ) {
+        handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'err');
+      }
+    });
   }
 }

@@ -2,6 +2,7 @@
 
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
+import { matchLocation } from '../state.js';
 import {
   CATEGORY_GROUPS,
   LOCATION_CHIPS,
@@ -12,6 +13,7 @@ import {
   renderLocationChips,
   renderSearchField,
   renderSkeletonCard,
+  renderStatusFilterChips,
 } from '../ui.js';
 
 const TAB_TITLE = {
@@ -24,7 +26,7 @@ const TAB_TITLE = {
 let filterDrawerOpen = false;
 let filterEscHandler = null;
 
-function renderFilterPanelContent({ scope, searchId, searchQuery, locationKey, categoryGroups, hasFilter, isDrawer = false }) {
+function renderFilterPanelContent({ scope, searchId, searchQuery, locationKey, categoryGroups, statusFilter, hasFilter, isDrawer = false }) {
   return `
     <div class="filter-panel-card ${isDrawer ? 'filter-panel-card--drawer' : ''}">
       <div class="filter-panel-card__head">
@@ -58,10 +60,17 @@ function renderFilterPanelContent({ scope, searchId, searchQuery, locationKey, c
         </div>
       </div>
 
-      <div class="filter-panel-section filter-panel-section--last">
+      <div class="filter-panel-section">
         <p class="filter-panel-label">Kategori Barang</p>
         <div data-feed-categories="${scope}">
           ${renderCategoryToggles(categoryGroups, scope)}
+        </div>
+      </div>
+
+      <div class="filter-panel-section filter-panel-section--last">
+        <p class="filter-panel-label">Status Laporan</p>
+        <div data-feed-statuses="${scope}">
+          ${renderStatusFilterChips(statusFilter, scope)}
         </div>
       </div>
 
@@ -78,12 +87,20 @@ function renderFilterPanelContent({ scope, searchId, searchQuery, locationKey, c
   `;
 }
 
-function renderActiveFilterSummary({ locationKey, categoryGroups, searchQuery }) {
+function renderActiveFilterSummary({ locationKey, categoryGroups, statusFilter, searchQuery }) {
   const chips = [];
   if (searchQuery.trim()) {
     chips.push(`
       <button type="button" data-clear-active-search class="active-filter-pill" title="Hapus pencarian">
         <span>"${escHtml(searchQuery.trim())}"</span>
+        ${icons.x('icon-12')}
+      </button>
+    `);
+  }
+  if (statusFilter) {
+    chips.push(`
+      <button type="button" data-clear-active-status class="active-filter-pill" title="Hapus filter status">
+        <span>${escHtml(statusFilter)}</span>
         ${icons.x('icon-12')}
       </button>
     `);
@@ -113,7 +130,94 @@ function renderActiveFilterSummary({ locationKey, categoryGroups, searchQuery })
   return chips.length ? `<div class="catalog-active-chips">${chips.join('')}</div>` : '';
 }
 
-function renderResultsHtml(reports, isLoading) {
+function renderMetricStrip(allReports, statusTab, statusFilter) {
+  const totalAll = allReports.length;
+  const hilangAktif = allReports.filter((r) => r.tipe === 'Hilang' && r.status === 'Aktif').length;
+  const temuanAktif = allReports.filter((r) => r.tipe === 'Ditemukan' && r.status === 'Aktif').length;
+  const kembali = allReports.filter((r) => r.status === 'Dikembalikan').length;
+
+  const cards = [
+    {
+      key: 'semua',
+      label: 'Total Laporan',
+      value: totalAll,
+      caption: 'Semua catatan kampus',
+      tone: 'metric-dot--ink',
+      active: statusTab === 'semua' && !statusFilter,
+    },
+    {
+      key: 'hilang-aktif',
+      label: 'Hilang Aktif',
+      value: hilangAktif,
+      caption: 'Sedang dicari',
+      tone: 'metric-dot--rose',
+      active: statusTab === 'hilang' && statusFilter === 'Aktif',
+    },
+    {
+      key: 'temuan-aktif',
+      label: 'Temuan Aktif',
+      value: temuanAktif,
+      caption: 'Siap diklaim',
+      tone: 'metric-dot--clay',
+      active: statusTab === 'ditemukan' && statusFilter === 'Aktif',
+    },
+    {
+      key: 'kembali',
+      label: 'Berhasil Kembali',
+      value: kembali,
+      caption: 'Sudah diserahkan',
+      tone: 'metric-dot--emerald',
+      active: statusFilter === 'Dikembalikan',
+    },
+  ];
+
+  return cards
+    .map(
+      (c) => `
+      <button
+        type="button"
+        data-metric-shortcut="${c.key}"
+        aria-pressed="${c.active ? 'true' : 'false'}"
+        class="metric-strip__card ${c.active ? 'is-active' : ''}"
+      >
+        <span class="metric-strip__top">
+          <span class="metric-dot ${c.tone}" aria-hidden="true"></span>
+          <span class="metric-strip__label">${c.label}</span>
+        </span>
+        <strong class="metric-strip__val font-mono-id">${c.value}</strong>
+        <span class="metric-strip__caption">${c.caption}</span>
+      </button>
+    `
+    )
+    .join('');
+}
+
+function renderPopularLocationsStrip(allReports, activeLocKey) {
+  return `
+    <div class="popular-locs-bar" role="group" aria-label="Lokasi terbanyak">
+      <span class="popular-locs-bar__label">Lokasi Terbanyak:</span>
+      <div class="popular-locs-bar__pills">
+        ${LOCATION_CHIPS.map((loc) => {
+          const count = allReports.filter((r) => matchLocation(r, loc.key)).length;
+          const active = activeLocKey === loc.key;
+          return `
+            <button
+              type="button"
+              data-popular-loc="${loc.key}"
+              aria-pressed="${active ? 'true' : 'false'}"
+              class="popular-loc-pill ${active ? 'is-active' : ''}"
+            >
+              <span>${loc.label}</span>
+              <span class="font-mono-id popular-loc-pill__count">${count}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderResultsHtml(reports, isLoading, session) {
   if (isLoading) {
     return `
       <div class="feed-cards-grid">
@@ -128,7 +232,7 @@ function renderResultsHtml(reports, isLoading) {
 
   return `
     <div class="feed-cards-grid">
-      ${reports.map((item) => renderItemCard(item)).join('')}
+      ${reports.map((item, idx) => renderItemCard(item, idx, session)).join('')}
     </div>
   `;
 }
@@ -139,6 +243,7 @@ export function renderDiscoveryFeed(state) {
     filteredReports,
     isFiltering,
     statusTab,
+    statusFilter = '',
     locationKey,
     categoryGroups,
     searchQuery,
@@ -146,8 +251,9 @@ export function renderDiscoveryFeed(state) {
     claims,
   } = state;
 
-  const hasFilter = Boolean(locationKey || categoryGroups.length || searchQuery.trim());
-  const activeFilterCount = (locationKey ? 1 : 0) + categoryGroups.length + (searchQuery.trim() ? 1 : 0);
+  const hasFilter = Boolean(locationKey || categoryGroups.length || statusFilter || searchQuery.trim());
+  const activeFilterCount =
+    (locationKey ? 1 : 0) + categoryGroups.length + (statusFilter ? 1 : 0) + (searchQuery.trim() ? 1 : 0);
   const totalAktif = allReports.filter((r) => r.status === 'Aktif').length;
   const totalKembali = allReports.filter((r) => r.status === 'Dikembalikan').length;
   const myClaimsCount =
@@ -185,6 +291,10 @@ export function renderDiscoveryFeed(state) {
         </div>
       </section>
 
+      <section class="metric-strip" aria-label="Statistik langsung kampus" data-metric-strip>
+        ${renderMetricStrip(allReports, statusTab, statusFilter)}
+      </section>
+
       <div class="feed-grid">
         <aside aria-label="Filter katalog desktop" class="filter-rail" data-desktop-filter-rail>
           ${renderFilterPanelContent({
@@ -193,6 +303,7 @@ export function renderDiscoveryFeed(state) {
             searchQuery,
             locationKey,
             categoryGroups,
+            statusFilter,
             hasFilter,
             isDrawer: false,
           })}
@@ -204,35 +315,42 @@ export function renderDiscoveryFeed(state) {
           </p>
 
           <header class="catalog-header-bar">
-            <div class="catalog-header-bar__left">
-              <h1 class="catalog-header-bar__title" data-feed-title>${TAB_TITLE[statusTab] || 'Semua Laporan'}</h1>
-              <span class="catalog-stat-pill font-mono-id" data-feed-stats>
-                <strong class="text-ink">${totalAktif}</strong> aktif · <strong class="text-ink">${totalKembali}</strong> kembali
-              </span>
+            <div class="catalog-header-bar__row">
+              <div class="catalog-header-bar__left">
+                <h1 class="catalog-header-bar__title" data-feed-title>${TAB_TITLE[statusTab] || 'Semua Laporan'}</h1>
+                <span class="catalog-stat-pill font-mono-id" data-feed-stats>
+                  <strong class="text-ink">${totalAktif}</strong> aktif · <strong class="text-ink">${totalKembali}</strong> kembali
+                </span>
+              </div>
+
+              <div class="catalog-header-bar__right">
+                <div data-catalog-active-chips>
+                  ${renderActiveFilterSummary({ locationKey, categoryGroups, statusFilter, searchQuery })}
+                </div>
+                <span class="meta-mono catalog-count-label" aria-hidden="true" data-feed-count>
+                  ${isFiltering ? 'Menyaring…' : `${filteredReports.length} hasil`}
+                </span>
+                <button
+                  type="button"
+                  data-filter-drawer-open
+                  aria-expanded="${filterDrawerOpen ? 'true' : 'false'}"
+                  aria-controls="catalog-filter-drawer"
+                  class="catalog-filter-btn ${activeFilterCount > 0 ? 'has-active' : ''}"
+                >
+                  ${icons.slidersHorizontal('icon-14')}
+                  <span>Filter &amp; Cari</span>
+                  ${activeFilterCount > 0 ? `<span class="catalog-filter-btn__badge font-mono-id">${activeFilterCount}</span>` : ''}
+                </button>
+              </div>
             </div>
 
-            <div class="catalog-header-bar__right">
-              <div data-catalog-active-chips>
-                ${renderActiveFilterSummary({ locationKey, categoryGroups, searchQuery })}
-              </div>
-              <span class="meta-mono catalog-count-label" aria-hidden="true" data-feed-count>
-                ${isFiltering ? 'Menyaring…' : `${filteredReports.length} hasil`}
-              </span>
-              <button
-                type="button"
-                data-filter-drawer-open
-                aria-expanded="${filterDrawerOpen ? 'true' : 'false'}"
-                aria-controls="catalog-filter-drawer"
-                class="catalog-filter-btn ${activeFilterCount > 0 ? 'has-active' : ''}"
-              >
-                ${icons.slidersHorizontal('icon-14')}
-                <span>Filter &amp; Cari${activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-              </button>
+            <div data-popular-locs>
+              ${renderPopularLocationsStrip(allReports, locationKey)}
             </div>
           </header>
 
           <div data-feed-results>
-            ${renderResultsHtml(filteredReports, isFiltering)}
+            ${renderResultsHtml(filteredReports, isFiltering, session)}
           </div>
         </section>
       </div>
@@ -251,6 +369,7 @@ export function renderDiscoveryFeed(state) {
             searchQuery,
             locationKey,
             categoryGroups,
+            statusFilter,
             hasFilter,
             isDrawer: true,
           })}
@@ -299,6 +418,18 @@ function bindSearchPair(container, inputId, handlers) {
 }
 
 function bindDiscoveryDynamicControls(container, handlers) {
+  container.querySelectorAll('[data-metric-shortcut]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handlers.onMetricShortcut?.(btn.getAttribute('data-metric-shortcut'));
+    });
+  });
+
+  container.querySelectorAll('[data-popular-loc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handlers.onLocationToggle(btn.getAttribute('data-popular-loc'));
+    });
+  });
+
   container.querySelectorAll('[data-loc-chip]').forEach((btn) => {
     const scope = btn.getAttribute('data-scope');
     if (scope === 'feed-desktop' || scope === 'feed-drawer') {
@@ -313,6 +444,15 @@ function bindDiscoveryDynamicControls(container, handlers) {
     }
   });
 
+  container.querySelectorAll('[data-case-status-chip]').forEach((btn) => {
+    const scope = btn.getAttribute('data-scope');
+    if (scope === 'feed-desktop' || scope === 'feed-drawer') {
+      btn.addEventListener('click', () =>
+        handlers.onStatusFilterToggle?.(btn.getAttribute('data-case-status-chip'))
+      );
+    }
+  });
+
   container.querySelectorAll('[data-reset-filters]').forEach((btn) => {
     btn.addEventListener('click', () => handlers.onResetFilters());
   });
@@ -320,6 +460,11 @@ function bindDiscoveryDynamicControls(container, handlers) {
   const clearActiveSearch = container.querySelector('[data-clear-active-search]');
   if (clearActiveSearch) {
     clearActiveSearch.addEventListener('click', () => handlers.onSearchChange(''));
+  }
+
+  const clearActiveStatus = container.querySelector('[data-clear-active-status]');
+  if (clearActiveStatus) {
+    clearActiveStatus.addEventListener('click', () => handlers.onStatusFilterToggle?.(''));
   }
 
   container.querySelectorAll('[data-clear-active-loc]').forEach((btn) => {
@@ -391,6 +536,7 @@ export function patchDiscoveryFeed(container, state, handlers) {
     filteredReports,
     isFiltering,
     statusTab,
+    statusFilter = '',
     locationKey,
     categoryGroups,
     searchQuery,
@@ -432,10 +578,13 @@ export function patchDiscoveryFeed(container, state, handlers) {
     if (locWrap) locWrap.innerHTML = renderLocationChips(locationKey, scope);
     const catWrap = root.querySelector(`[data-feed-categories="${scope}"]`);
     if (catWrap) catWrap.innerHTML = renderCategoryToggles(categoryGroups, scope);
+    const statWrap = root.querySelector(`[data-feed-statuses="${scope}"]`);
+    if (statWrap) statWrap.innerHTML = renderStatusFilterChips(statusFilter, scope);
   });
 
-  const hasFilter = Boolean(locationKey || categoryGroups.length || searchQuery.trim());
-  const activeFilterCount = (locationKey ? 1 : 0) + categoryGroups.length + (searchQuery.trim() ? 1 : 0);
+  const hasFilter = Boolean(locationKey || categoryGroups.length || statusFilter || searchQuery.trim());
+  const activeFilterCount =
+    (locationKey ? 1 : 0) + categoryGroups.length + (statusFilter ? 1 : 0) + (searchQuery.trim() ? 1 : 0);
 
   root.querySelectorAll('.filter-panel-card__head').forEach((head) => {
     const actionsSlot = head.lastElementChild;
@@ -455,7 +604,17 @@ export function patchDiscoveryFeed(container, state, handlers) {
 
   const activeChipsWrap = root.querySelector('[data-catalog-active-chips]');
   if (activeChipsWrap) {
-    activeChipsWrap.innerHTML = renderActiveFilterSummary({ locationKey, categoryGroups, searchQuery });
+    activeChipsWrap.innerHTML = renderActiveFilterSummary({ locationKey, categoryGroups, statusFilter, searchQuery });
+  }
+
+  const metricStripEl = root.querySelector('[data-metric-strip]');
+  if (metricStripEl) {
+    metricStripEl.innerHTML = renderMetricStrip(allReports, statusTab, statusFilter);
+  }
+
+  const popularLocsEl = root.querySelector('[data-popular-locs]');
+  if (popularLocsEl) {
+    popularLocsEl.innerHTML = renderPopularLocationsStrip(allReports, locationKey);
   }
 
   const openFilterBtn = root.querySelector('[data-filter-drawer-open]');
@@ -463,7 +622,8 @@ export function patchDiscoveryFeed(container, state, handlers) {
     openFilterBtn.classList.toggle('has-active', activeFilterCount > 0);
     openFilterBtn.innerHTML = `
       ${icons.slidersHorizontal('icon-14')}
-      <span>Filter &amp; Cari${activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+      <span>Filter &amp; Cari</span>
+      ${activeFilterCount > 0 ? `<span class="catalog-filter-btn__badge font-mono-id">${activeFilterCount}</span>` : ''}
     `;
   }
 
@@ -477,7 +637,7 @@ export function patchDiscoveryFeed(container, state, handlers) {
   if (countEl) countEl.textContent = isFiltering ? 'Menyaring…' : `${filteredReports.length} hasil`;
 
   const resultsWrap = root.querySelector('[data-feed-results]');
-  if (resultsWrap) resultsWrap.innerHTML = renderResultsHtml(filteredReports, isFiltering);
+  if (resultsWrap) resultsWrap.innerHTML = renderResultsHtml(filteredReports, isFiltering, session);
 
   bindDiscoveryDynamicControls(root, handlers);
   return true;

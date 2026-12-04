@@ -1,23 +1,23 @@
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
 import { signToken } from '../middlewares/authMiddleware.js';
+import { removeUploadFileSafe } from '../middlewares/uploadMiddleware.js';
+import {
+  isValidEmail,
+  isValidIndoPhone,
+  isValidKontak,
+  sanitizeText,
+} from '../utils/validator.js';
 
-export function isValidKontak(value) {
-  const v = String(value || '').trim();
-  if (!v) return false;
-  const cleanPhone = v.replace(/[\s-]/g, '');
-  const isPhone = /^(\+62|62|0)8[0-9]{8,12}$/.test(cleanPhone);
-  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-  return isPhone || isEmail;
-}
+export { isValidKontak };
 
-function isValidEmail(value) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
-}
+// Precomputed valid bcrypt hash used to equalize response timing when an account does not exist
+const DUMMY_BCRYPT_HASH = '$2a$10$KI.Ru1UxiO0KdBVXrItbbubLt8M/OHKntBd73OVhGj.lalpIoaFIe';
 
-function sanitizeUser(row) {
+function sanitizeUser(row, idPelapor = null) {
   return {
     id: row.id,
+    id_pelapor: idPelapor ?? row.id_pelapor ?? null,
     nim: row.nim,
     nama: row.nama,
     nohp: row.nohp || '',
@@ -27,14 +27,25 @@ function sanitizeUser(row) {
   };
 }
 
+async function resolveOrCreatePelaporId(connOrPool, acc) {
+  const [pelRows] = await connOrPool.query('SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1', [acc.nim]);
+  if (pelRows.length > 0) return pelRows[0].id_pelapor;
+  const [ins] = await connOrPool.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [
+    acc.nama,
+    acc.nim,
+    acc.nohp || acc.email || '-',
+  ]);
+  return ins.insertId;
+}
+
 export async function login(req, res, next) {
   try {
-    const credential = String(req.body.credential ?? req.body.nimOrEmail ?? '').trim();
+    const credential = sanitizeText(req.body.credential ?? req.body.nimOrEmail ?? '', 150);
     const password = String(req.body.password ?? '');
     const expectedRole = req.body.role ?? req.body.expectedRole;
 
     if (!credential || !password) {
-      return res.status(400).json({ ok: false, message: 'NIM/Username dan kata sandi wajib diisi.' });
+      return res.status(400).json({ ok: false, message: 'NIM/Email dan kata sandi wajib diisi.' });
     }
 
     const key = credential.toLowerCase();
@@ -44,13 +55,12 @@ export async function login(req, res, next) {
     );
 
     const acc = rows[0];
-    if (!acc) {
-      return res.status(401).json({ ok: false, message: 'NIM/Username atau kata sandi tidak sesuai.' });
-    }
+    const hashToCompare = acc ? acc.password_hash : DUMMY_BCRYPT_HASH;
+    const passwordOk = await bcrypt.compare(password, hashToCompare);
 
-    const passwordOk = await bcrypt.compare(password, acc.password_hash);
-    if (!passwordOk) {
-      return res.status(401).json({ ok: false, message: 'NIM/Username atau kata sandi tidak sesuai.' });
+    // Anti-enumeration: identical generic 401 message whether account exists or password mismatches
+    if (!acc || !passwordOk) {
+      return res.status(401).json({ ok: false, message: 'NIM/Email atau kata sandi salah.' });
     }
 
     if (expectedRole && acc.role !== expectedRole) {
@@ -63,22 +73,13 @@ export async function login(req, res, next) {
       });
     }
 
-    // Ensure matching pelapor row exists
-    const [pelRows] = await pool.query('SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1', [acc.nim]);
-    if (pelRows.length === 0) {
-      await pool.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [
-        acc.nama,
-        acc.nim,
-        acc.nohp || acc.email,
-      ]);
-    }
-
-    const user = sanitizeUser(acc);
+    const idPelapor = await resolveOrCreatePelaporId(pool, acc);
+    const user = sanitizeUser(acc, idPelapor);
     const token = signToken(user);
 
     return res.json({
       ok: true,
-      message: `Selamat datang, ${acc.nama} (${acc.role === 'admin' ? 'Petugas' : 'Mahasiswa'}).`,
+      message: `Selamat datang, ${user.nama} (${user.role === 'admin' ? 'Petugas' : 'Mahasiswa'}).`,
       data: { token, user },
     });
   } catch (err) {
@@ -89,10 +90,10 @@ export async function login(req, res, next) {
 export async function register(req, res, next) {
   const conn = await pool.getConnection();
   try {
-    const nama = String(req.body.nama || '').trim();
-    const nim = String(req.body.nim || '').trim();
-    const nohp = String(req.body.nohp || '').trim();
-    const emailRaw = String(req.body.email || '').trim().toLowerCase();
+    const nama = sanitizeText(req.body.nama, 120);
+    const nim = sanitizeText(req.body.nim, 30);
+    const nohp = sanitizeText(req.body.nohp, 30);
+    const emailRaw = sanitizeText(req.body.email, 150).toLowerCase();
     const password = String(req.body.password || '');
 
     if (!nama || !nim || !nohp || !password) {
@@ -101,11 +102,14 @@ export async function register(req, res, next) {
         message: 'Nama lengkap, NIM, nomor HP, dan kata sandi wajib diisi.',
       });
     }
+    if (nama.length < 2) {
+      return res.status(400).json({ ok: false, message: 'Nama lengkap minimal 2 karakter.' });
+    }
     if (!/^[A-Za-z0-9.-]{5,20}$/.test(nim)) {
       return res.status(400).json({ ok: false, message: 'Format NIM tidak valid.' });
     }
-    if (!isValidKontak(nohp)) {
-      return res.status(400).json({ ok: false, message: 'Nomor HP harus berformat 08xx atau +62xx.' });
+    if (!isValidIndoPhone(nohp)) {
+      return res.status(400).json({ ok: false, message: 'Nomor HP harus berformat 08xx atau 628xx (10–14 digit).' });
     }
     if (emailRaw && !isValidEmail(emailRaw)) {
       return res.status(400).json({ ok: false, message: 'Format email tidak valid.' });
@@ -130,26 +134,27 @@ export async function register(req, res, next) {
     const passwordHash = await bcrypt.hash(password, 10);
 
     await conn.beginTransaction();
+    // Always enforce role = 'mahasiswa' on public registration (ignore any req.body.role)
     const [accRes] = await conn.query(
       'INSERT INTO accounts (nim, nama, email, nohp, avatar_url, password_hash, role) VALUES (?, ?, ?, ?, NULL, ?, ?)',
       [nim, nama, finalEmail, nohp, passwordHash, 'mahasiswa']
     );
 
-    const [pelExisting] = await conn.query('SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1', [nim]);
-    if (pelExisting.length === 0) {
-      await conn.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [nama, nim, nohp]);
-    }
+    const idPelapor = await resolveOrCreatePelaporId(conn, { nama, nim, nohp, email: finalEmail });
     await conn.commit();
 
-    const user = {
-      id: accRes.insertId,
-      nim,
-      nama,
-      nohp,
-      email: finalEmail,
-      avatar_url: null,
-      role: 'mahasiswa',
-    };
+    const user = sanitizeUser(
+      {
+        id: accRes.insertId,
+        nim,
+        nama,
+        nohp,
+        email: finalEmail,
+        avatar_url: null,
+        role: 'mahasiswa',
+      },
+      idPelapor
+    );
     const token = signToken(user);
 
     return res.status(201).json({
@@ -174,7 +179,8 @@ export async function me(req, res, next) {
     if (rows.length === 0) {
       return res.status(401).json({ ok: false, message: 'Akun tidak ditemukan.' });
     }
-    return res.json({ ok: true, data: { user: sanitizeUser(rows[0]) } });
+    const idPelapor = await resolveOrCreatePelaporId(pool, rows[0]);
+    return res.json({ ok: true, data: { user: sanitizeUser(rows[0], idPelapor) } });
   } catch (err) {
     return next(err);
   }
@@ -188,21 +194,26 @@ export async function updateProfile(req, res, next) {
       [req.user.id]
     );
     if (existingRows.length === 0) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(404).json({ ok: false, message: 'Akun tidak ditemukan.' });
     }
     const current = existingRows[0];
 
-    const nama = String(req.body.nama ?? current.nama).trim();
-    const nohp = String(req.body.nohp ?? current.nohp ?? '').trim();
-    const email = String(req.body.email ?? current.email).trim().toLowerCase();
+    // Never allow req.body.role, req.body.nim, or req.body.id to be modified (anti-privilege-escalation)
+    const nama = sanitizeText(req.body.nama ?? current.nama, 120);
+    const nohp = sanitizeText(req.body.nohp ?? current.nohp ?? '', 30);
+    const email = sanitizeText(req.body.email ?? current.email, 150).toLowerCase();
 
     if (nama.length < 2 || nama.length > 120) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(400).json({ ok: false, message: 'Nama lengkap wajib diisi (2–120 karakter).' });
     }
-    if (!nohp || !isValidKontak(nohp)) {
-      return res.status(400).json({ ok: false, message: 'Nomor HP harus berformat 08xx atau +62xx.' });
+    if (!nohp || !isValidIndoPhone(nohp)) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+      return res.status(400).json({ ok: false, message: 'Nomor HP harus berformat 08xx atau 628xx (10–14 digit).' });
     }
     if (!email || !isValidEmail(email)) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(400).json({ ok: false, message: 'Format email Polibatam tidak valid.' });
     }
 
@@ -211,14 +222,22 @@ export async function updateProfile(req, res, next) {
       [current.id, email]
     );
     if (dupEmail.length > 0) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(409).json({ ok: false, message: 'Email tersebut sudah digunakan oleh akun lain.' });
     }
 
     let nextAvatar = current.avatar_url || null;
+    let oldAvatarToDelete = null;
     if (req.file) {
       nextAvatar = `/uploads/${req.file.filename}`;
+      if (current.avatar_url && current.avatar_url.startsWith('/uploads/')) {
+        oldAvatarToDelete = current.avatar_url;
+      }
     } else if (req.body.remove_avatar === 'true') {
       nextAvatar = null;
+      if (current.avatar_url && current.avatar_url.startsWith('/uploads/')) {
+        oldAvatarToDelete = current.avatar_url;
+      }
     }
 
     await conn.beginTransaction();
@@ -227,22 +246,24 @@ export async function updateProfile(req, res, next) {
       [nama, nohp, email, nextAvatar, current.id]
     );
 
+    let idPelapor = null;
     const [pelRows] = await conn.query('SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1', [current.nim]);
     if (pelRows.length > 0) {
+      idPelapor = pelRows[0].id_pelapor;
       await conn.query('UPDATE pelapor SET nama = ?, kontak = ? WHERE id_pelapor = ?', [
         nama,
         nohp || email,
-        pelRows[0].id_pelapor,
+        idPelapor,
       ]);
     } else {
-      await conn.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [
+      const [insPel] = await conn.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [
         nama,
         current.nim,
         nohp || email,
       ]);
+      idPelapor = insPel.insertId;
     }
 
-    // Keep user's claim display name & contact consistent
     await conn.query('UPDATE klaim_barang SET nama = ?, kontak = ? WHERE nim = ?', [
       nama,
       nohp || email,
@@ -251,13 +272,20 @@ export async function updateProfile(req, res, next) {
 
     await conn.commit();
 
-    const updatedUser = sanitizeUser({
-      ...current,
-      nama,
-      nohp,
-      email,
-      avatar_url: nextAvatar,
-    });
+    if (oldAvatarToDelete) {
+      await removeUploadFileSafe(oldAvatarToDelete);
+    }
+
+    const updatedUser = sanitizeUser(
+      {
+        ...current,
+        nama,
+        nohp,
+        email,
+        avatar_url: nextAvatar,
+      },
+      idPelapor
+    );
     const nextToken = signToken(updatedUser);
 
     return res.json({
@@ -267,6 +295,7 @@ export async function updateProfile(req, res, next) {
     });
   } catch (err) {
     await conn.rollback().catch(() => {});
+    if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
     return next(err);
   } finally {
     conn.release();

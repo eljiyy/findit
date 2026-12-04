@@ -279,10 +279,16 @@ export function renderItemDetailDrawer(state) {
     `;
   } else if (isOwner) {
     footerHtml = `
-      <button type="button" data-drawer-edit class="secondary-btn px-4 text-sm">
-        ${icons.edit3('icon-16')}
-        <span>Revisi laporan</span>
-      </button>
+      <div class="flex flex-wrap gap-3">
+        <button type="button" data-drawer-edit class="secondary-btn flex-1 px-4 text-sm">
+          ${icons.edit3('icon-16')}
+          <span>Edit Laporan</span>
+        </button>
+        <button type="button" data-drawer-delete class="danger-outline-btn px-4 text-sm" aria-label="Hapus laporan ${escHtml(report.kode_laporan)}">
+          ${icons.trash2('icon-16')}
+          <span>Hapus</span>
+        </button>
+      </div>
     `;
   } else if (claim) {
     const waHref = `https://wa.me/${ADMIN_WA_NUMBER}?text=${encodeURIComponent(
@@ -336,7 +342,20 @@ export function renderItemDetailDrawer(state) {
             </button>
           </div>
 
-          <img src="${escHtml(resolveMediaUrl(report.foto))}" alt="${escHtml(report.nama_barang)}" ${IMG_FALLBACK_ATTR} class="drawer-detail-photo" />
+          <div class="drawer-photo-wrap">
+            <button
+              type="button"
+              data-lightbox-open
+              class="drawer-photo-trigger"
+              aria-label="Perbesar foto ${escHtml(report.nama_barang)}"
+            >
+              <img src="${escHtml(resolveMediaUrl(report.foto))}" alt="${escHtml(report.nama_barang)}" ${IMG_FALLBACK_ATTR} class="drawer-detail-photo" />
+              <span class="drawer-photo-zoom-pill">
+                ${icons.search('icon-12')}
+                <span>Perbesar Foto</span>
+              </span>
+            </button>
+          </div>
 
           <div class="flex-col min-w-0 gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -415,6 +434,24 @@ export function renderItemDetailDrawer(state) {
 
         <footer class="drawer-footer">${footerHtml}</footer>
       </aside>
+
+      <div class="photo-lightbox" data-photo-lightbox aria-hidden="true" role="dialog" aria-modal="true" aria-label="Pratinjau foto ${escHtml(report.nama_barang)}">
+        <div class="photo-lightbox__backdrop" data-lightbox-close></div>
+        <div class="photo-lightbox__stage">
+          <button type="button" data-lightbox-close class="photo-lightbox__close" aria-label="Tutup pratinjau foto">
+            ${icons.x('icon-20')}
+          </button>
+          <img
+            src="${escHtml(resolveMediaUrl(report.foto))}"
+            alt="${escHtml(report.nama_barang)}"
+            ${IMG_FALLBACK_ATTR}
+            class="photo-lightbox__img"
+          />
+          <p class="photo-lightbox__caption">
+            <span class="font-mono-id">#${escHtml(report.kode_laporan)}</span> · ${escHtml(report.nama_barang)}
+          </p>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -447,8 +484,32 @@ export function bindItemDetailDrawer(container, state, handlers) {
       : undefined;
   const completed = isAdmin || claim ? completedSteps(report, claim) : 0;
 
+  const lightboxEl = root.querySelector('[data-photo-lightbox]');
+  let lightboxOpen = false;
+  const setLightboxOpen = (open) => {
+    lightboxOpen = open;
+    if (lightboxEl) {
+      lightboxEl.classList.toggle('is-open', open);
+      lightboxEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    }
+  };
+
+  const openLightboxBtn = root.querySelector('[data-lightbox-open]');
+  if (openLightboxBtn) {
+    openLightboxBtn.addEventListener('click', () => setLightboxOpen(true));
+  }
+  root.querySelectorAll('[data-lightbox-close]').forEach((el) => {
+    el.addEventListener('click', () => setLightboxOpen(false));
+  });
+
   escHandler = (e) => {
-    if (e.key === 'Escape') handlers.onClose();
+    if (e.key === 'Escape') {
+      if (lightboxOpen) {
+        setLightboxOpen(false);
+      } else {
+        handlers.onClose();
+      }
+    }
   };
   window.addEventListener('keydown', escHandler);
 
@@ -501,20 +562,44 @@ export function bindItemDetailDrawer(container, state, handlers) {
     });
   }
 
-  // Question inputs
+  // Question inputs with live blur + input validation
   root.querySelectorAll('[data-claim-q]').forEach((ta) => {
     const qId = ta.getAttribute('data-claim-q');
-    ta.addEventListener('input', (e) => {
-      drawerDraft.answers[qId] = e.target.value;
-      if (drawerDraft.errors[qId]) {
-        drawerDraft.errors[qId] = '';
+    const qDef = flow.questions.find((item) => item.id === qId);
+    const renderQMsg = (err) => {
+      const slot = root.querySelector(`[data-claim-err-slot="${qId}"]`);
+      if (err) {
+        ta.setAttribute('aria-invalid', 'true');
+        ta.setAttribute('aria-describedby', `claim-${qId}-error`);
+        if (slot) {
+          slot.innerHTML = `<p id="claim-${qId}-error" class="field-error">${icons.alertCircle('icon-14')}<span>${escHtml(err)}</span></p>`;
+        }
+      } else {
         ta.removeAttribute('aria-invalid');
-        const qDef = flow.questions.find((item) => item.id === qId);
-        const slot = root.querySelector(`[data-claim-err-slot="${qId}"]`);
+        ta.setAttribute('aria-describedby', `claim-${qId}-hint`);
         if (slot && qDef) {
-          ta.setAttribute('aria-describedby', `claim-${qId}-hint`);
           slot.innerHTML = `<p id="claim-${qId}-hint" class="meta-mono">${escHtml(qDef.hint)}</p>`;
         }
+      }
+    };
+
+    ta.addEventListener('input', (e) => {
+      drawerDraft.answers[qId] = e.target.value;
+      if (drawerDraft.errors[qId] && e.target.value.trim().length >= 3) {
+        drawerDraft.errors[qId] = '';
+        renderQMsg('');
+      }
+    });
+
+    ta.addEventListener('blur', (e) => {
+      const val = e.target.value.trim();
+      if (val.length < 3) {
+        const msg = 'Jawaban verifikasi wajib diisi (minimal 3 karakter).';
+        drawerDraft.errors[qId] = msg;
+        renderQMsg(msg);
+      } else if (drawerDraft.errors[qId]) {
+        drawerDraft.errors[qId] = '';
+        renderQMsg('');
       }
     });
   });
@@ -574,11 +659,12 @@ export function bindItemDetailDrawer(container, state, handlers) {
   };
   bindClaimDz();
 
-  // Claim form submit
+  // Claim form submit with double-submit guard
   const form = root.querySelector('#claim-form');
   if (form) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (drawerDraft.submitting) return;
       if (!state.session) {
         handlers.onRequireLogin();
         return;

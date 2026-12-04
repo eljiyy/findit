@@ -1,10 +1,13 @@
 // Standalone Editorial Glassmorphism Authentication Entrypoint (frontend/login.html)
 // Preserves 100% of JWT auth, registration, validation, and index.html redirect logic.
 
-import { api, clearSessionStorage, getToken, setStoredUser, setToken } from './api.js';
+import { API_BASE_URL, api, clearSessionStorage, escapeHTML, getToken, setStoredUser, setToken } from './api.js';
 import { icons } from './icons.js';
-import { escHtml } from './printDocs.js';
 import { renderTopProgressBar, updateTopProgressBar } from './ui.js';
+
+const escHtml = escapeHTML;
+// Active backend origin resolved automatically (Express :5000 / XAMPP Apache auto-port / Cloud)
+void API_BASE_URL;
 
 const REMEMBER_KEY = 'fi_pro13_remember_cred';
 
@@ -100,7 +103,7 @@ function renderLoginModeForm(isAdmin, busy) {
             value="${escHtml(draft.credential)}"
             ${busy ? 'disabled' : ''}
             ${draft.errors.credential ? 'aria-invalid="true" aria-describedby="login-credential-error"' : ''}
-            placeholder="${isAdmin ? 'NIP / Email Dinas' : 'NIM Mahasiswa'}"
+            placeholder="${isAdmin ? 'NIP / Email Dinas (security@polibatam.ac.id)' : 'NIM Mahasiswa (cth: 33126057)'}"
             class="pill-field__input ${isAdmin ? '' : 'font-mono-id'}"
           />
         </div>
@@ -451,7 +454,7 @@ function bindEvents() {
       draft.password = DEMO[draft.role].password;
       draft.errors = {};
       renderAndBind();
-      showToast('Akun demo terisi');
+      showToast(draft.role === 'admin' ? 'Akun demo Admin terisi' : 'Akun demo Yusuf Fauzi (33126057) terisi');
     });
   }
 

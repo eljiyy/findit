@@ -21,10 +21,12 @@ export function buildDbConfig(overrides = {}) {
     password: process.env.DB_PASSWORD ?? '',
     database: process.env.DB_NAME || 'findit_polibatam',
     dateStrings: true,
+    connectTimeout: 15000,
     ...overrides,
   };
 
-  if (process.env.DB_SSL === 'true') {
+  const sslFlag = String(process.env.DB_SSL || '').trim().toLowerCase();
+  if (sslFlag === 'true' || sslFlag === '1' || sslFlag === 'required') {
     config.ssl = { rejectUnauthorized: false };
   }
 

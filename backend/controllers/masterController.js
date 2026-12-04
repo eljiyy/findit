@@ -1,6 +1,6 @@
 import pool from '../config/db.js';
-import { isValidKontak } from './authController.js';
 import { resetDemoDatabaseFromSql } from '../database/resetDemoDb.js';
+import { isValidKontak, sanitizeText } from '../utils/validator.js';
 
 const BUILDINGS = ['Gedung Utama', 'Techno', 'TA', 'RTF', 'Area Lainnya'];
 const CLAY_KEYS = new Set(['all', 'electronics', 'idcard', 'wallet', 'keys', 'tumbler', 'backpack', 'other']);
@@ -8,8 +8,21 @@ const CLAY_KEYS = new Set(['all', 'electronics', 'idcard', 'wallet', 'keys', 'tu
 /* ==================== KATEGORI CRUD ==================== */
 export async function listKategori(_req, res, next) {
   try {
-    const [rows] = await pool.query('SELECT id_kategori, nama_kategori, clay_key FROM kategori_barang ORDER BY id_kategori ASC');
-    return res.json({ ok: true, data: rows });
+    const [rows] = await pool.query(`
+      SELECT
+        k.id_kategori,
+        k.nama_kategori,
+        k.clay_key,
+        COUNT(l.id_laporan) AS jumlah_laporan
+      FROM kategori_barang k
+      LEFT JOIN laporan_barang l ON l.id_kategori = k.id_kategori
+      GROUP BY k.id_kategori, k.nama_kategori, k.clay_key
+      ORDER BY k.id_kategori ASC
+    `);
+    return res.json({
+      ok: true,
+      data: rows.map((r) => ({ ...r, jumlah_laporan: Number(r.jumlah_laporan || 0) })),
+    });
   } catch (err) {
     return next(err);
   }
@@ -17,10 +30,9 @@ export async function listKategori(_req, res, next) {
 
 export async function createKategori(req, res, next) {
   try {
-    const clean = String(req.body.nama_kategori || '').trim();
+    const clean = sanitizeText(req.body.nama_kategori, 50);
     const clayKey = CLAY_KEYS.has(req.body.clay_key) ? req.body.clay_key : 'other';
-    if (!clean) return res.status(400).json({ ok: false, message: 'Nama kategori wajib diisi.' });
-    if (clean.length > 50) return res.status(400).json({ ok: false, message: 'Nama kategori maksimal 50 karakter.' });
+    if (clean.length < 2) return res.status(400).json({ ok: false, message: 'Nama kategori wajib diisi minimal 2 karakter.' });
 
     const [dup] = await pool.query(
       'SELECT id_kategori FROM kategori_barang WHERE LOWER(nama_kategori) = ? LIMIT 1',
@@ -37,7 +49,7 @@ export async function createKategori(req, res, next) {
     return res.status(201).json({
       ok: true,
       message: `Kategori "${clean}" berhasil ditambahkan.`,
-      data: { id_kategori: ins.insertId, nama_kategori: clean, clay_key: clayKey },
+      data: { id_kategori: ins.insertId, nama_kategori: clean, clay_key: clayKey, jumlah_laporan: 0 },
     });
   } catch (err) {
     return next(err);
@@ -47,11 +59,13 @@ export async function createKategori(req, res, next) {
 export async function updateKategori(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const clean = String(req.body.nama_kategori || '').trim();
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID kategori tidak valid.' });
+    }
+    const clean = sanitizeText(req.body.nama_kategori, 50);
     const clayKey = req.body.clay_key && CLAY_KEYS.has(req.body.clay_key) ? req.body.clay_key : null;
 
-    if (!clean) return res.status(400).json({ ok: false, message: 'Nama kategori wajib diisi.' });
-    if (clean.length > 50) return res.status(400).json({ ok: false, message: 'Nama kategori maksimal 50 karakter.' });
+    if (clean.length < 2) return res.status(400).json({ ok: false, message: 'Nama kategori wajib diisi minimal 2 karakter.' });
 
     const [dup] = await pool.query(
       'SELECT id_kategori FROM kategori_barang WHERE id_kategori <> ? AND LOWER(nama_kategori) = ? LIMIT 1',
@@ -81,12 +95,15 @@ export async function updateKategori(req, res, next) {
 export async function deleteKategori(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const [[usage]] = await pool.query('SELECT COUNT(*) AS cnt FROM laporan_barang WHERE id_kategori = ?', [id]);
-    const usedCount = Number(usage?.cnt || 0);
-    if (usedCount > 0) {
-      return res.status(409).json({
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID kategori tidak valid.' });
+    }
+    const [[usage]] = await pool.query('SELECT COUNT(*) AS total FROM laporan_barang WHERE id_kategori = ?', [id]);
+    const total = Number(usage?.total || 0);
+    if (total > 0) {
+      return res.status(400).json({
         ok: false,
-        message: `Penghapusan ditolak: kategori masih dipakai oleh ${usedCount} transaksi laporan.`,
+        message: 'Kategori tidak dapat dihapus karena masih digunakan oleh laporan barang.',
       });
     }
     const [result] = await pool.query('DELETE FROM kategori_barang WHERE id_kategori = ?', [id]);
@@ -102,8 +119,22 @@ export async function deleteKategori(req, res, next) {
 /* ==================== PELAPOR CRUD ==================== */
 export async function listPelapor(_req, res, next) {
   try {
-    const [rows] = await pool.query('SELECT id_pelapor, nama, nim, kontak FROM pelapor ORDER BY id_pelapor ASC');
-    return res.json({ ok: true, data: rows });
+    const [rows] = await pool.query(`
+      SELECT
+        p.id_pelapor,
+        p.nama,
+        p.nim,
+        p.kontak,
+        COUNT(l.id_laporan) AS jumlah_laporan
+      FROM pelapor p
+      LEFT JOIN laporan_barang l ON l.id_pelapor = p.id_pelapor
+      GROUP BY p.id_pelapor, p.nama, p.nim, p.kontak
+      ORDER BY p.id_pelapor ASC
+    `);
+    return res.json({
+      ok: true,
+      data: rows.map((r) => ({ ...r, jumlah_laporan: Number(r.jumlah_laporan || 0) })),
+    });
   } catch (err) {
     return next(err);
   }
@@ -111,9 +142,9 @@ export async function listPelapor(_req, res, next) {
 
 export async function createPelapor(req, res, next) {
   try {
-    const nama = String(req.body.nama || '').trim();
-    const nim = String(req.body.nim || '').trim();
-    const kontak = String(req.body.kontak || '').trim();
+    const nama = sanitizeText(req.body.nama, 120);
+    const nim = sanitizeText(req.body.nim, 30);
+    const kontak = sanitizeText(req.body.kontak, 150);
 
     if (!nama || !nim || !kontak) {
       return res.status(400).json({ ok: false, message: 'Nama, NIM, dan kontak pelapor wajib diisi.' });
@@ -127,7 +158,7 @@ export async function createPelapor(req, res, next) {
     if (!isValidKontak(kontak)) {
       return res.status(400).json({
         ok: false,
-        message: 'Kontak harus berupa nomor HP Indonesia (08xx / +62xx) atau email yang valid.',
+        message: 'Kontak harus berupa nomor HP Indonesia (08xx / 628xx) atau email yang valid.',
       });
     }
 
@@ -144,7 +175,7 @@ export async function createPelapor(req, res, next) {
     return res.status(201).json({
       ok: true,
       message: `Pelapor "${nama}" berhasil ditambahkan.`,
-      data: { id_pelapor: ins.insertId, nama, nim, kontak },
+      data: { id_pelapor: ins.insertId, nama, nim, kontak, jumlah_laporan: 0 },
     });
   } catch (err) {
     return next(err);
@@ -154,17 +185,26 @@ export async function createPelapor(req, res, next) {
 export async function updatePelapor(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const nama = String(req.body.nama || '').trim();
-    const nim = String(req.body.nim || '').trim();
-    const kontak = String(req.body.kontak || '').trim();
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID pelapor tidak valid.' });
+    }
+    const nama = sanitizeText(req.body.nama, 120);
+    const nim = sanitizeText(req.body.nim, 30);
+    const kontak = sanitizeText(req.body.kontak, 150);
 
     if (!nama || !nim || !kontak) {
       return res.status(400).json({ ok: false, message: 'Nama, NIM, dan kontak pelapor wajib diisi.' });
     }
+    if (!/^[A-Za-z0-9.-]{3,30}$/.test(nim)) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Format NIM tidak valid (3-30 karakter alfanumerik).',
+      });
+    }
     if (!isValidKontak(kontak)) {
       return res.status(400).json({
         ok: false,
-        message: 'Kontak harus berupa nomor HP Indonesia (08xx / +62xx) atau email yang valid.',
+        message: 'Kontak harus berupa nomor HP Indonesia (08xx / 628xx) atau email yang valid.',
       });
     }
 
@@ -194,12 +234,15 @@ export async function updatePelapor(req, res, next) {
 export async function deletePelapor(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const [[usage]] = await pool.query('SELECT COUNT(*) AS cnt FROM laporan_barang WHERE id_pelapor = ?', [id]);
-    const usedCount = Number(usage?.cnt || 0);
-    if (usedCount > 0) {
-      return res.status(409).json({
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID pelapor tidak valid.' });
+    }
+    const [[usage]] = await pool.query('SELECT COUNT(*) AS total FROM laporan_barang WHERE id_pelapor = ?', [id]);
+    const total = Number(usage?.total || 0);
+    if (total > 0) {
+      return res.status(400).json({
         ok: false,
-        message: `Penghapusan ditolak: pelapor masih memiliki ${usedCount} laporan di sistem.`,
+        message: 'Data pelapor tidak dapat dihapus karena masih memiliki riwayat laporan.',
       });
     }
     const [result] = await pool.query('DELETE FROM pelapor WHERE id_pelapor = ?', [id]);
@@ -215,20 +258,25 @@ export async function deletePelapor(req, res, next) {
 /* ==================== REKAP ANALYTICS & RESET SEED ==================== */
 export async function getRekap(req, res, next) {
   try {
-    const { fromDate = '', toDate = '' } = req.query;
+    const fromDate = String(req.query.fromDate || '').trim();
+    const toDate = String(req.query.toDate || '').trim();
     const where = [];
     const params = [];
-    if (fromDate) {
+
+    if (fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
       where.push('tanggal >= ?');
-      params.push(String(fromDate));
+      params.push(fromDate);
     }
-    if (toDate) {
+    if (toDate && /^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
       where.push('tanggal <= ?');
-      params.push(String(toDate));
+      params.push(toDate);
     }
 
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const [rows] = await pool.query(`SELECT id_kategori, tipe, gedung, status, verifikasi FROM laporan_barang ${whereSql}`, params);
+    const [rows] = await pool.query(
+      `SELECT id_kategori, tipe, gedung, status, verifikasi FROM laporan_barang ${whereSql}`,
+      params
+    );
     const [katRows] = await pool.query('SELECT id_kategori, nama_kategori FROM kategori_barang ORDER BY id_kategori ASC');
 
     const total = rows.length;

@@ -1,11 +1,25 @@
-// Centralized API Client with JWT Bearer token handling, 401 session guard, loading tracking & asset URL resolution
+// Centralized API Client with smart port auto-detection, safe non-JSON error handling, JWT auth & asset resolution
 
 const TOKEN_KEY = 'fi_pro13_jwt_token';
 const USER_KEY = 'fi_pro13_user';
 
+export const BACKEND_CONNECTION_ERROR =
+  "Tidak dapat terhubung ke server backend (Port 5000). Pastikan 'npm start' sudah berjalan di terminal backend.";
+
 export const DEFAULT_FALLBACK_IMAGE = 'assets/images/bgpoltek.jpeg';
 export const IMG_FALLBACK_ATTR =
   'onerror="this.onerror=null;this.src=\'assets/images/bgpoltek.jpeg\';"';
+
+export function escapeHTML(value) {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+  );
+}
+
+if (typeof window !== 'undefined' && typeof window.escapeHTML !== 'function') {
+  window.escapeHTML = escapeHTML;
+}
 
 function normalizeBaseUrl(raw) {
   return String(raw || '')
@@ -17,8 +31,10 @@ function normalizeBaseUrl(raw) {
 /**
  * Centralized environment-aware API & asset origin resolver:
  * 1. Explicit runtime override via `window.FINDIT_API_URL` (or `window.FINDIT_API_BASE`)
- * 2. HTML meta tag `<meta name="findit-api-url" content="https://...">` (for split Vercel + Render deploys)
- * 3. Same-origin (`window.location.origin`) when served directly by Express or a reverse proxy
+ * 2. HTML meta tag `<meta name="findit-api-url" content="https://...">` (split Vercel + Render deploys)
+ * 3. Smart local port auto-detection: when opened via XAMPP Apache (port 80), Live Server (port 5500),
+ *    or file:// on localhost/127.0.0.1 with port !== '5000', automatically route to http://localhost:5000
+ * 4. Same-origin (`window.location.origin`) when served directly by Express (port 5000) or production host
  */
 export function getApiBase() {
   if (typeof window !== 'undefined') {
@@ -37,7 +53,11 @@ export function getApiBase() {
   }
 
   if (typeof window !== 'undefined' && window.location) {
-    const origin = window.location.origin;
+    const { protocol, hostname, port, origin } = window.location;
+    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '';
+    if (protocol === 'file:' || (isLocalHost && String(port || '') !== '5000')) {
+      return 'http://localhost:5000';
+    }
     if (origin && origin !== 'null' && /^https?:\/\//i.test(origin)) {
       return normalizeBaseUrl(origin);
     }
@@ -117,6 +137,11 @@ export function resolveMediaUrl(rawPath, fallback = DEFAULT_FALLBACK_IMAGE) {
     normalized = `assets/images/${normalized.slice('images/'.length)}`;
   }
 
+  // Normalize legacy spaced image names to actual hyphenated files on disk
+  normalized = normalized
+    .replace(/dompet(?:%20|\s)+kulit\.png$/i, 'dompet-kulit.png')
+    .replace(/kunci(?:%20|\s)+motor\.png$/i, 'kunci-motor.png');
+
   // Decode first to avoid double-encoding %20 if already encoded
   try {
     return encodeURI(decodeURI(normalized));
@@ -180,20 +205,31 @@ async function request(endpoint, options = {}) {
         : JSON.stringify(options.body),
     });
 
-    const contentType = res.headers.get('content-type') || '';
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
     let data;
     if (contentType.includes('application/json')) {
       try {
         data = await res.json();
       } catch {
-        data = { ok: false, message: `Respon JSON tidak valid dari server (HTTP ${res.status}).` };
+        data = { ok: false, message: BACKEND_CONNECTION_ERROR };
       }
     } else {
-      data = { ok: res.ok, message: await res.text() };
+      // Never dump raw HTML (e.g. Apache 404 <!DOCTYPE HTML> or proxy error pages) into UI alerts
+      const rawText = await res.text().catch(() => '');
+      const looksLikeHtml = /<!doctype|<html|<head|<body|<title/i.test(rawText);
+      const safeMessage =
+        !res.ok || looksLikeHtml
+          ? BACKEND_CONNECTION_ERROR
+          : rawText.trim().slice(0, 200) || 'Berhasil.';
+      data = { ok: res.ok && !looksLikeHtml, message: safeMessage };
     }
 
     if (!res.ok) {
-      const errMessage = data?.message || `Permintaan gagal (HTTP ${res.status}).`;
+      const rawErr = typeof data?.message === 'string' ? data.message : '';
+      const errMessage =
+        !rawErr || /<!doctype|<html/i.test(rawErr)
+          ? BACKEND_CONNECTION_ERROR
+          : rawErr;
       if (res.status === 401 && !options.ignoreUnauthorized) {
         clearSessionStorage();
         if (!options.silentUnauthorized) {
@@ -219,7 +255,7 @@ async function request(endpoint, options = {}) {
     return {
       ok: false,
       status: 0,
-      message: 'Tidak dapat terhubung ke server backend. Pastikan server Express berjalan.',
+      message: BACKEND_CONNECTION_ERROR,
     };
   } finally {
     if (track) setInflight(-1);
@@ -238,6 +274,7 @@ export const api = {
     list: (params = {}) => {
       const qs = new URLSearchParams();
       if (params.statusTab) qs.set('statusTab', params.statusTab);
+      if (params.status) qs.set('status', params.status);
       if (params.location) qs.set('location', params.location);
       if (params.categories?.length) qs.set('categories', params.categories.join(','));
       if (params.q) qs.set('q', params.q);

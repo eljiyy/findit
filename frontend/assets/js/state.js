@@ -81,13 +81,27 @@ export function formatRelativeTimeID(isoTimestamp, fallbackDate) {
   return fallbackDate ? formatTanggalID(fallbackDate) : '-';
 }
 
+export function isValidIndoPhone(value) {
+  const clean = String(value || '').replace(/[\s-]/g, '');
+  if (!clean) return false;
+  const digits = clean.startsWith('+62')
+    ? `62${clean.slice(3)}`
+    : clean.startsWith('62')
+      ? clean
+      : clean.startsWith('0')
+        ? clean
+        : '';
+  return /^(08|628)[0-9]{8,12}$/.test(digits) && digits.length >= 10 && digits.length <= 14;
+}
+
+export function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
 export function isValidKontak(value) {
   const v = (value || '').trim();
   if (!v) return false;
-  const cleanPhone = v.replace(/[\s-]/g, '');
-  const isPhone = /^(\+62|62|0)8[0-9]{8,12}$/.test(cleanPhone);
-  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-  return isPhone || isEmail;
+  return isValidIndoPhone(v) || isValidEmail(v);
 }
 
 export const isSelesai = (r) => r.status === 'Dikembalikan' || r.status === 'Ditutup';
@@ -102,6 +116,7 @@ export function matchTab(r, tab) {
 export function matchLocation(r, key) {
   if (key === 'utama') return r.gedung === 'Gedung Utama';
   if (key === 'tekno') return r.gedung === 'Techno';
+  if (key === 'ta') return r.gedung === 'TA';
   if (key === 'parkir') return /parkir/i.test(r.lokasi);
   if (key === 'kantin') return /kantin/i.test(r.lokasi);
   return true;
@@ -118,10 +133,14 @@ export function matchCategoryGroups(r, groups) {
   return !groups || groups.length === 0 || groups.includes(groupOfClay(r.kategori_clay));
 }
 
-export function filterReportsClient(allReports, { statusTab, locationKey, categoryGroups, searchQuery }) {
+export function filterReportsClient(
+  allReports,
+  { statusTab, statusFilter = '', locationKey, categoryGroups, searchQuery }
+) {
   const q = (searchQuery || '').trim().toLowerCase();
   return allReports.filter((r) => {
     if (!matchTab(r, statusTab)) return false;
+    if (statusFilter && r.status !== statusFilter) return false;
     if (!matchLocation(r, locationKey)) return false;
     if (!matchCategoryGroups(r, categoryGroups)) return false;
     if (q) {
@@ -209,6 +228,7 @@ export const store = {
     session: null,
     activePage: 'discovery',
     statusTab: 'semua',
+    statusFilter: '',
     locationKey: '',
     categoryGroups: [],
     searchQuery: '',
@@ -225,7 +245,7 @@ export const store = {
     editingReport: null,
     composerTipe: 'Hilang',
     returnPage: 'discovery',
-    adminView: 'antrean',
+    adminView: 'verifikasi',
     selectedClaimId: null,
     successModal: {
       open: false,

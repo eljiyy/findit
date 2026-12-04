@@ -4,6 +4,7 @@
 import { resolveMediaUrl } from '../api.js';
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
+import { isValidEmail, isValidIndoPhone } from '../state.js';
 import { renderAvatarContent } from '../ui.js';
 import {
   BG_PRESETS,
@@ -126,6 +127,7 @@ function renderProfilTab(state) {
               class="field-input"
               required
             />
+            <div data-sp-err="nama"></div>
           </div>
 
           <div class="flex-col gap-1-5">
@@ -152,6 +154,7 @@ function renderProfilTab(state) {
               class="field-input font-mono-id"
               required
             />
+            <div data-sp-err="nohp"></div>
           </div>
 
           <div class="flex-col gap-1-5">
@@ -164,6 +167,7 @@ function renderProfilTab(state) {
               class="field-input"
               required
             />
+            <div data-sp-err="email"></div>
           </div>
         </div>
 
@@ -470,9 +474,67 @@ export function bindAccountSettings(container, state, handlers) {
     const namaInp = root.querySelector('#sp-nama');
     const nohpInp = root.querySelector('#sp-nohp');
     const emailInp = root.querySelector('#sp-email');
-    if (namaInp) namaInp.addEventListener('input', (e) => { settingsDraft.nama = e.target.value; });
-    if (nohpInp) nohpInp.addEventListener('input', (e) => { settingsDraft.nohp = e.target.value; });
-    if (emailInp) emailInp.addEventListener('input', (e) => { settingsDraft.email = e.target.value; });
+
+    const setSpErr = (key, inp, msg) => {
+      const slot = root.querySelector(`[data-sp-err="${key}"]`);
+      if (inp) {
+        if (msg) inp.setAttribute('aria-invalid', 'true');
+        else inp.removeAttribute('aria-invalid');
+      }
+      if (slot) {
+        slot.innerHTML = msg
+          ? `<p class="field-error">${icons.alertCircle('icon-14')}<span>${escHtml(msg)}</span></p>`
+          : '';
+      }
+      return !msg;
+    };
+
+    const validateSpField = (key) => {
+      if (key === 'nama') {
+        return setSpErr('nama', namaInp, settingsDraft.nama.trim().length < 2 ? 'Nama lengkap wajib diisi (minimal 2 karakter).' : '');
+      }
+      if (key === 'nohp') {
+        const val = settingsDraft.nohp.trim();
+        const msg = !val
+          ? 'Nomor HP / WhatsApp wajib diisi.'
+          : !isValidIndoPhone(val)
+            ? 'Gunakan format nomor HP Indonesia (08xx / 628xx, 10–14 digit).'
+            : '';
+        return setSpErr('nohp', nohpInp, msg);
+      }
+      if (key === 'email') {
+        const val = settingsDraft.email.trim();
+        const msg = !val
+          ? 'Email Polibatam wajib diisi.'
+          : !isValidEmail(val)
+            ? 'Format alamat email tidak valid.'
+            : '';
+        return setSpErr('email', emailInp, msg);
+      }
+      return true;
+    };
+
+    if (namaInp) {
+      namaInp.addEventListener('input', (e) => {
+        settingsDraft.nama = e.target.value;
+        if (namaInp.getAttribute('aria-invalid') === 'true') validateSpField('nama');
+      });
+      namaInp.addEventListener('blur', () => validateSpField('nama'));
+    }
+    if (nohpInp) {
+      nohpInp.addEventListener('input', (e) => {
+        settingsDraft.nohp = e.target.value;
+        if (nohpInp.getAttribute('aria-invalid') === 'true') validateSpField('nohp');
+      });
+      nohpInp.addEventListener('blur', () => validateSpField('nohp'));
+    }
+    if (emailInp) {
+      emailInp.addEventListener('input', (e) => {
+        settingsDraft.email = e.target.value;
+        if (emailInp.getAttribute('aria-invalid') === 'true') validateSpField('email');
+      });
+      emailInp.addEventListener('blur', () => validateSpField('email'));
+    }
 
     const avatarInp = root.querySelector('#settings-avatar-input');
     if (avatarInp) {
@@ -515,6 +577,14 @@ export function bindAccountSettings(container, state, handlers) {
     if (form) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (settingsDraft.savingProfile) return;
+        const okNama = validateSpField('nama');
+        const okNohp = validateSpField('nohp');
+        const okEmail = validateSpField('email');
+        if (!okNama) return namaInp?.focus();
+        if (!okNohp) return nohpInp?.focus();
+        if (!okEmail) return emailInp?.focus();
+
         const fd = new FormData();
         fd.append('nama', settingsDraft.nama.trim());
         fd.append('nohp', settingsDraft.nohp.trim());

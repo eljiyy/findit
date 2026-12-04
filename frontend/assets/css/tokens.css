@@ -29,7 +29,7 @@
   --accent-clay: #E05A10;
   --accent-gold: #B8925A;
   --selection-bg: rgba(232, 93, 4, 0.15);
-  --shadow-card: 0 2px 8px rgba(26, 26, 25, 0.03);
+  --shadow-card: 0 2px 10px rgba(26, 26, 25, 0.04);
   --shadow-card-hover: 0 12px 28px rgba(26, 26, 25, 0.07);
   --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -58,7 +58,7 @@
   --container-max: 1280px;
   --container-pad: 24px;
   --navbar-height: 62px;
-  --rail-width: 250px;
+  --rail-width: 255px;
   --admin-rail-width: 240px;
   --triage-queue-width: 332px;
   --drawer-width: 472px;

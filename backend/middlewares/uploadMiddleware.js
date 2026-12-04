@@ -1,40 +1,46 @@
-import multer from 'multer';
-import path from 'node:path';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import multer from 'multer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const UPLOAD_DIR = path.resolve(__dirname, '..', 'uploads');
+export const UPLOAD_DIR = path.resolve(__dirname, '..', 'uploads');
 
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const ALLOWED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const MAX_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB
+// Strict MIME-to-extension allow-list (blocks .svg, .html, .js, .php, double extensions, etc.)
+const MIME_TO_EXTENSIONS = {
+  'image/jpeg': new Set(['.jpg', '.jpeg']),
+  'image/png': new Set(['.png']),
+  'image/webp': new Set(['.webp']),
+};
+
+const MAX_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB strict security limit
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, UPLOAD_DIR);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const safeExt = ALLOWED_EXT.has(ext) ? ext : '.jpg';
-    const unique = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
-    cb(null, `findit-${unique}${safeExt}`);
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const allowedExts = MIME_TO_EXTENSIONS[file.mimetype];
+    const safeExt = allowedExts && allowedExts.has(ext) ? ext : '.jpg';
+    cb(null, `${crypto.randomUUID()}${safeExt}`);
   },
 });
 
 const fileFilter = (_req, file, cb) => {
   const ext = path.extname(file.originalname || '').toLowerCase();
-  const mimeOk = ALLOWED_MIME.has(file.mimetype);
-  const extOk = ALLOWED_EXT.has(ext);
-  if (mimeOk && extOk) {
+  const allowedExts = MIME_TO_EXTENSIONS[file.mimetype];
+  if (allowedExts && allowedExts.has(ext)) {
     cb(null, true);
   } else {
-    const err = new Error('Format file tidak didukung. Gunakan gambar JPG, PNG, atau WEBP.');
+    const err = new Error('Format file tidak didukung. Hanya gambar JPG, PNG, atau WEBP yang diizinkan.');
     err.statusCode = 400;
     cb(err);
   }
@@ -43,7 +49,10 @@ const fileFilter = (_req, file, cb) => {
 const uploader = multer({
   storage,
   fileFilter,
-  limits: { fileSize: MAX_SIZE_BYTES },
+  limits: {
+    fileSize: MAX_SIZE_BYTES,
+    files: 1,
+  },
 });
 
 export function uploadSingleImage(fieldName) {
@@ -53,9 +62,9 @@ export function uploadSingleImage(fieldName) {
       if (!err) return next();
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
-          return res.status(400).json({ ok: false, message: 'Ukuran gambar maksimal 3 MB.' });
+          return res.status(400).json({ ok: false, message: 'Ukuran gambar maksimal 2 MB.' });
         }
-        return res.status(400).json({ ok: false, message: `Gagal mengunggah file: ${err.message}` });
+        return res.status(400).json({ ok: false, message: 'Gagal mengunggah file gambar.' });
       }
       return res.status(err.statusCode || 400).json({
         ok: false,
@@ -63,4 +72,22 @@ export function uploadSingleImage(fieldName) {
       });
     });
   };
+}
+
+/**
+ * Safely deletes a local file under backend/uploads/ while blocking any path traversal outside UPLOAD_DIR.
+ */
+export async function removeUploadFileSafe(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean.startsWith('/uploads/')) return false;
+  const filename = path.basename(clean);
+  if (!filename || filename === '.' || filename === '..') return false;
+  const fullPath = path.resolve(UPLOAD_DIR, filename);
+  if (!fullPath.startsWith(`${UPLOAD_DIR}${path.sep}`)) return false;
+  try {
+    await fsPromises.unlink(fullPath);
+    return true;
+  } catch {
+    return false;
+  }
 }

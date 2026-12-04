@@ -50,7 +50,7 @@ export function renderStatusTabs({ value, counts = null, fullWidth = false, scop
 export function renderNavbar(state) {
   const { session, activePage, statusTab, allReports, claims } = state;
   const isAdmin = session?.role === 'admin';
-  const showTabs = activePage !== 'lapor' && activePage !== 'settings';
+  const showTabs = activePage !== 'lapor' && activePage !== 'settings' && activePage !== 'admin';
   const tabCounts = computeTabCounts(allReports);
   const myClaimsCount =
     session?.role === 'mahasiswa'

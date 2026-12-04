@@ -2,16 +2,16 @@
 
 import { icons, renderClayBadge } from '../icons.js';
 import { escHtml, printClaimProof, printRekap } from '../printDocs.js';
-import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
 import {
   STATUS_OPTIONS,
   computeRekapLocal,
   formatDateTimeShortID,
   formatRelativeTimeID,
   formatTanggalID,
+  isValidKontak,
   todayISO,
 } from '../state.js';
-import { renderCaseStatusBadge, renderStatusTracker, renderVerifBadge } from '../ui.js';
+import { renderCaseStatusBadge, renderEmptyMagnifierSvg, renderStatusTracker, renderVerifBadge } from '../ui.js';
 import { claimProgress } from './claimStatusBar.js';
 
 const CLAY_KEYS = [
@@ -32,10 +32,12 @@ export const adminSubState = {
   katEditId: null,
   katNama: '',
   katClay: 'other',
+  katSaving: false,
   pelEditId: null,
   pelNama: '',
   pelNim: '',
   pelKontak: '',
+  pelSaving: false,
   pelSearch: '',
   fromDate: '',
   toDate: '',
@@ -43,9 +45,11 @@ export const adminSubState = {
 
 const STUDENT_FILTER_PILLS = [
   { key: 'semua', label: 'Semua' },
+  { key: 'Aktif', label: 'Aktif' },
+  { key: 'Cocok/Ditemukan', label: 'Cocok/Ditemukan' },
+  { key: 'Dikembalikan', label: 'Dikembalikan' },
+  { key: 'Ditutup', label: 'Ditutup' },
   { key: 'menunggu', label: 'Menunggu Verifikasi' },
-  { key: 'aktif', label: 'Aktif' },
-  { key: 'selesai', label: 'Selesai' },
 ];
 
 const studentDashState = {
@@ -54,17 +58,15 @@ const studentDashState = {
 
 function matchesStudentFilter(r, filterKey) {
   if (filterKey === 'menunggu') return r.verifikasi === 'Menunggu';
-  if (filterKey === 'aktif') return r.status === 'Aktif' || r.status === 'Cocok/Ditemukan';
-  if (filterKey === 'selesai') return r.status === 'Dikembalikan' || r.status === 'Ditutup';
+  if (STATUS_OPTIONS.includes(filterKey)) return r.status === filterKey;
   return true;
 }
 
 function renderStudentReportsBody(myReports, filteredReports, filterKey) {
-  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
   if (myReports.length === 0) {
     return `
       <div class="flex-col items-center justify-center px-6 py-12 text-center">
-        <img src="${escHtml(emptyImg)}" alt="Belum ada laporan" ${IMG_FALLBACK_ATTR} class="empty-thumb" style="margin:0 auto;" />
+        ${renderEmptyMagnifierSvg()}
         <p class="mt-3 font-display text-base font-bold text-ink">Belum ada laporan pribadi</p>
         <p class="mt-1 text-xs text-muted">
           Klik tombol Buat Laporan Baru jika Anda kehilangan atau menemukan barang di kampus.
@@ -77,10 +79,11 @@ function renderStudentReportsBody(myReports, filteredReports, filterKey) {
     const label = STUDENT_FILTER_PILLS.find((p) => p.key === filterKey)?.label || 'filter ini';
     return `
       <div class="flex-col items-center justify-center px-6 py-10 text-center">
-        <p class="font-display text-base font-bold text-ink">Tidak ada laporan pada kategori "${escHtml(label)}"</p>
-        <p class="mt-1 text-xs text-muted">Pilih filter lain untuk melihat seluruh riwayat laporan Anda.</p>
+        ${renderEmptyMagnifierSvg()}
+        <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
+        <p class="mt-1 text-xs text-muted">Tidak ada laporan Anda pada filter "${escHtml(label)}".</p>
         <button type="button" data-dash-filter="semua" class="secondary-btn mt-4 px-4 text-xs font-semibold">
-          Tampilkan Semua (${myReports.length})
+          Reset Semua Filter (${myReports.length})
         </button>
       </div>
     `;
@@ -142,10 +145,22 @@ function renderStudentReportsBody(myReports, filteredReports, filterKey) {
                 </td>
                 <td class="td-pad-lg">${renderCaseStatusBadge(r.status)}</td>
                 <td class="td-pad-lg text-right">
-                  <button type="button" data-dash-edit="${r.id_laporan}" class="secondary-btn px-3 text-xs font-semibold">
-                    ${icons.edit3('icon-14')}
-                    <span>${r.verifikasi === 'Tidak Valid' ? 'Perbaiki' : 'Edit / Revisi'}</span>
-                  </button>
+                  <div class="inline-flex items-center justify-end gap-2">
+                    <button type="button" data-dash-edit="${r.id_laporan}" class="secondary-btn px-3 text-xs font-semibold">
+                      ${icons.edit3('icon-14')}
+                      <span>${r.verifikasi === 'Tidak Valid' ? 'Perbaiki' : 'Edit'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-dash-delete="${r.id_laporan}"
+                      class="danger-outline-btn px-3 text-xs font-semibold"
+                      style="min-height:36px;height:36px;"
+                      aria-label="Hapus laporan #${escHtml(r.kode_laporan)}"
+                    >
+                      ${icons.trash2('icon-14')}
+                      <span>Hapus</span>
+                    </button>
+                  </div>
                 </td>
               </tr>
             `
@@ -175,9 +190,11 @@ export function renderStudentDashboard(state) {
 
   const filterCounts = {
     semua: myReports.length,
+    Aktif: myReports.filter((r) => matchesStudentFilter(r, 'Aktif')).length,
+    'Cocok/Ditemukan': myReports.filter((r) => matchesStudentFilter(r, 'Cocok/Ditemukan')).length,
+    Dikembalikan: myReports.filter((r) => matchesStudentFilter(r, 'Dikembalikan')).length,
+    Ditutup: myReports.filter((r) => matchesStudentFilter(r, 'Ditutup')).length,
     menunggu: myReports.filter((r) => matchesStudentFilter(r, 'menunggu')).length,
-    aktif: myReports.filter((r) => matchesStudentFilter(r, 'aktif')).length,
-    selesai: myReports.filter((r) => matchesStudentFilter(r, 'selesai')).length,
   };
   const filteredReports = myReports.filter((r) => matchesStudentFilter(r, studentDashState.filter));
 
@@ -359,6 +376,14 @@ export function bindStudentDashboard(container, state, handlers) {
       });
     });
 
+    scopeEl.querySelectorAll('[data-dash-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-dash-delete'));
+        const r = state.allReports.find((item) => item.id_laporan === id);
+        if (r) handlers.onRequestDeleteReport?.(r);
+      });
+    });
+
     scopeEl.querySelectorAll('[data-dash-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextFilter = btn.getAttribute('data-dash-filter') || 'semua';
@@ -388,7 +413,7 @@ export function bindStudentDashboard(container, state, handlers) {
 }
 
 /* ==================== ADMIN EMBEDDED TABS (MODERASI / KATEGORI / PELAPOR / REKAP) ==================== */
-export function exportReportsCSV(reports) {
+export function buildReportsCSV(reports = []) {
   const headers = [
     'Kode Laporan',
     'Nama Barang',
@@ -397,6 +422,7 @@ export function exportReportsCSV(reports) {
     'Gedung',
     'Lokasi Detail',
     'Tanggal',
+    'Ciri / Deskripsi',
     'Pelapor',
     'Status Verifikasi',
     'Status Kasus',
@@ -407,30 +433,37 @@ export function exportReportsCSV(reports) {
   };
   const lines = [
     headers.map(escapeCell).join(','),
-    ...reports.map((r) => {
-      const pelaporLabel = r.pelapor?.nama
-        ? r.pelapor?.nim && r.pelapor.nim !== '••••••••••'
-          ? `${r.pelapor.nama} (${r.pelapor.nim})`
-          : r.pelapor.nama
+    ...(reports || []).map((r) => {
+      const pelNama = typeof r.pelapor === 'object' ? r.pelapor?.nama : r.pelapor;
+      const pelNim = typeof r.pelapor === 'object' ? r.pelapor?.nim : r.nim;
+      const pelaporLabel = pelNama
+        ? pelNim && pelNim !== '••••••••••'
+          ? `${pelNama} (${pelNim})`
+          : pelNama
         : '-';
       return [
-        `#${r.kode_laporan}`,
-        r.nama_barang,
-        r.tipe,
-        r.kategori_nama,
-        r.gedung,
-        r.lokasi,
-        r.tanggal,
+        `#${r.kode_laporan || ''}`,
+        r.nama_barang || '',
+        r.tipe || '',
+        r.kategori_nama || r.kategori || '',
+        r.gedung || '',
+        r.lokasi || '',
+        r.tanggal || '',
+        r.ciri || '',
         pelaporLabel,
-        r.verifikasi,
-        r.status,
+        r.verifikasi || '',
+        r.status || '',
       ]
         .map(escapeCell)
         .join(',');
     }),
   ];
   // UTF-8 BOM (\uFEFF) ensures Microsoft Excel opens Indonesian characters & symbols cleanly
-  const csvContent = `\uFEFF${lines.join('\r\n')}`;
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+export function exportReportsCSV(reports) {
+  const csvContent = buildReportsCSV(reports);
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -456,12 +489,15 @@ function getFilteredModReports(reports) {
 }
 
 function renderModerasiRows(filteredMod) {
-  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
   if (filteredMod.length === 0) {
     return `
-      <div class="flex-col items-center justify-center py-12 text-center">
-        <img src="${escHtml(emptyImg)}" alt="Data tidak ditemukan" ${IMG_FALLBACK_ATTR} class="empty-thumb" style="margin:0 auto;" />
+      <div class="flex-col items-center justify-center px-6 py-12 text-center">
+        ${renderEmptyMagnifierSvg()}
         <p class="mt-3 font-display text-base font-bold text-ink">Data tidak ditemukan</p>
+        <p class="mt-1 text-xs text-muted">Tidak ada laporan yang cocok dengan kata kunci atau status terpilih.</p>
+        <button type="button" data-mod-reset-filter class="secondary-btn mt-4 px-4 text-xs font-semibold">
+          Reset Semua Filter
+        </button>
       </div>
     `;
   }
@@ -540,8 +576,26 @@ function renderModerasiRows(filteredMod) {
 function renderPelaporRows(pelaporList, reports) {
   const q = adminSubState.pelSearch.toLowerCase().trim();
   const rows = pelaporList.filter(
-    (p) => !q || p.nama.toLowerCase().includes(q) || p.nim.toLowerCase().includes(q)
+    (p) => !q || p.nama.toLowerCase().includes(q) || p.nim.toLowerCase().includes(q) || (p.kontak || '').toLowerCase().includes(q)
   );
+  if (rows.length === 0) {
+    return `
+      <tr>
+        <td colspan="5" class="td-pad-lg py-10 text-center">
+          <div class="flex-col items-center justify-center">
+            ${renderEmptyMagnifierSvg()}
+            <p class="mt-3 font-display text-sm font-bold text-ink">Data tidak ditemukan</p>
+            <p class="mt-1 text-xs text-muted">Tidak ada pelapor yang cocok dengan pencarian Anda.</p>
+            ${
+              q
+                ? `<button type="button" data-pel-reset-filter class="secondary-btn mt-3 px-4 text-xs font-semibold">Reset Semua Filter</button>`
+                : ''
+            }
+          </div>
+        </td>
+      </tr>
+    `;
+  }
   return rows
     .map((p) => {
       const used = reports.filter((l) => Number(l.id_pelapor) === Number(p.id_pelapor)).length;
@@ -647,7 +701,7 @@ export function renderEmbeddedAdminTab(tab, state) {
   if (tab === 'kategori') {
     return `
       <div class="grid-master-split" data-embedded-tab="kategori">
-        <form id="kat-form" class="app-card flex-col gap-4 p-6">
+        <form id="kat-form" novalidate class="app-card flex-col gap-4 p-6">
           <div>
             <h3 class="font-display text-base font-bold text-ink">
               ${adminSubState.katEditId ? 'Ubah Kategori' : 'Tambah Kategori Barang'}
@@ -661,11 +715,11 @@ export function renderEmbeddedAdminTab(tab, state) {
             <input
               id="kat-nama-input"
               type="text"
-              required
               value="${escHtml(adminSubState.katNama)}"
               placeholder="Misal: Alat Ukur Lab"
               class="field-input text-sm"
             />
+            <div data-kat-err="nama" class="mt-1"></div>
           </div>
           <div>
             <span class="mb-2 block text-xs font-bold text-ink">Ikon Kategori</span>
@@ -685,8 +739,8 @@ export function renderEmbeddedAdminTab(tab, state) {
             </div>
           </div>
           <div class="flex gap-2">
-            <button type="submit" class="primary-btn flex-1 text-xs font-bold">
-              ${adminSubState.katEditId ? 'Simpan Kategori' : 'Tambah Kategori'}
+            <button type="submit" data-kat-submit ${adminSubState.katSaving ? 'disabled' : ''} class="primary-btn flex-1 text-xs font-bold">
+              ${adminSubState.katSaving ? 'Menyimpan…' : adminSubState.katEditId ? 'Simpan Kategori' : 'Tambah Kategori'}
             </button>
             ${
               adminSubState.katEditId
@@ -762,7 +816,7 @@ export function renderEmbeddedAdminTab(tab, state) {
   if (tab === 'pelapor') {
     return `
       <div class="grid-master-split" data-embedded-tab="pelapor">
-        <form id="pel-form" class="app-card flex-col gap-4 p-6">
+        <form id="pel-form" novalidate class="app-card flex-col gap-4 p-6">
           <div>
             <h3 class="font-display text-base font-bold text-ink">
               ${adminSubState.pelEditId ? 'Ubah Data Pelapor' : 'Tambah Data Pelapor'}
@@ -773,19 +827,22 @@ export function renderEmbeddedAdminTab(tab, state) {
           </div>
           <div>
             <label for="pel-nama-input" class="mb-2 block text-xs font-bold text-ink">Nama Lengkap *</label>
-            <input id="pel-nama-input" type="text" required value="${escHtml(adminSubState.pelNama)}" class="field-input text-sm" />
+            <input id="pel-nama-input" type="text" value="${escHtml(adminSubState.pelNama)}" placeholder="Nama lengkap pelapor" class="field-input text-sm" />
+            <div data-pel-err="nama" class="mt-1"></div>
           </div>
           <div>
             <label for="pel-nim-input" class="mb-2 block text-xs font-bold text-ink">NIM *</label>
-            <input id="pel-nim-input" type="text" required value="${escHtml(adminSubState.pelNim)}" class="font-mono-id field-input text-sm" />
+            <input id="pel-nim-input" type="text" value="${escHtml(adminSubState.pelNim)}" placeholder="Contoh: 33126057" class="font-mono-id field-input text-sm" />
+            <div data-pel-err="nim" class="mt-1"></div>
           </div>
           <div>
             <label for="pel-kontak-input" class="mb-2 block text-xs font-bold text-ink">Kontak (08xx / Email) *</label>
-            <input id="pel-kontak-input" type="text" required value="${escHtml(adminSubState.pelKontak)}" class="field-input text-sm" />
+            <input id="pel-kontak-input" type="text" value="${escHtml(adminSubState.pelKontak)}" placeholder="0812xxxxxxxx / email@polibatam.ac.id" class="field-input text-sm" />
+            <div data-pel-err="kontak" class="mt-1"></div>
           </div>
           <div class="flex gap-2">
-            <button type="submit" class="primary-btn flex-1 text-xs font-bold">
-              ${adminSubState.pelEditId ? 'Simpan Pelapor' : 'Tambah Pelapor'}
+            <button type="submit" data-pel-submit ${adminSubState.pelSaving ? 'disabled' : ''} class="primary-btn flex-1 text-xs font-bold">
+              ${adminSubState.pelSaving ? 'Menyimpan…' : adminSubState.pelEditId ? 'Simpan Pelapor' : 'Tambah Pelapor'}
             </button>
             ${
               adminSubState.pelEditId
@@ -860,6 +917,44 @@ export function renderEmbeddedAdminTab(tab, state) {
             ${icons.printer('icon-16')}
             <span>Cetak Rekap PDF</span>
           </button>
+        </div>
+      </div>
+
+      <div class="app-card overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4">
+          <div>
+            <h3 class="font-display text-sm font-bold text-ink">Ringkasan Otomatis Database (Hilang / Ditemukan &amp; Penyelesaian)</h3>
+            <p class="text-xs text-muted">
+              Periode: ${adminSubState.fromDate || 'Awal'} s.d. ${adminSubState.toDate || 'Hari ini'} · Rasio penyelesaian <strong class="font-mono-id text-ink">${rekap.resolutionRate}%</strong>
+            </p>
+          </div>
+          <span class="badge-status badge-green font-mono-id">Total: ${rekap.total} laporan</span>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table data-table--sm">
+            <thead>
+              <tr>
+                <th class="th-pad">Barang Hilang</th>
+                <th class="th-pad">Barang Ditemukan</th>
+                <th class="th-pad">Aktif</th>
+                <th class="th-pad">Cocok/Ditemukan</th>
+                <th class="th-pad">Dikembalikan</th>
+                <th class="th-pad">Ditutup</th>
+                <th class="th-pad">Menunggu Verifikasi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="td-pad font-mono-id font-bold text-rose">${rekap.hilang}</td>
+                <td class="td-pad font-mono-id font-bold text-emerald">${rekap.ditemukan}</td>
+                <td class="td-pad font-mono-id font-bold text-ink">${rekap.aktif}</td>
+                <td class="td-pad font-mono-id font-bold text-amber">${rekap.cocok}</td>
+                <td class="td-pad font-mono-id font-bold text-emerald">${rekap.dikembalikan}</td>
+                <td class="td-pad font-mono-id font-bold text-muted">${rekap.ditutup}</td>
+                <td class="td-pad font-mono-id font-bold text-amber">${rekap.menungguVerifikasi}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -961,6 +1056,14 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
           if (r) handlers.onRequestDeleteReport(r);
         });
       });
+      const resetModBtn = tableWrap.querySelector('[data-mod-reset-filter]');
+      if (resetModBtn) {
+        resetModBtn.addEventListener('click', () => {
+          adminSubState.modQuery = '';
+          adminSubState.modStatus = '';
+          rerenderEmbedded();
+        });
+      }
     };
 
     bindModTableActions();
@@ -1021,7 +1124,29 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
 
   if (tab === 'kategori') {
     const namaInput = root.querySelector('#kat-nama-input');
-    if (namaInput) namaInput.addEventListener('input', (e) => (adminSubState.katNama = e.target.value));
+    const errSlot = root.querySelector('[data-kat-err="nama"]');
+    const validateKatNama = () => {
+      const clean = adminSubState.katNama.trim();
+      const msg = clean.length < 2 ? 'Nama kategori wajib diisi (minimal 2 karakter).' : '';
+      if (namaInput) {
+        if (msg) namaInput.setAttribute('aria-invalid', 'true');
+        else namaInput.removeAttribute('aria-invalid');
+      }
+      if (errSlot) {
+        errSlot.innerHTML = msg
+          ? `<p class="field-error">${icons.alertCircle('icon-14')}<span>${escHtml(msg)}</span></p>`
+          : '';
+      }
+      return !msg;
+    };
+
+    if (namaInput) {
+      namaInput.addEventListener('input', (e) => {
+        adminSubState.katNama = e.target.value;
+        if (namaInput.getAttribute('aria-invalid') === 'true') validateKatNama();
+      });
+      namaInput.addEventListener('blur', () => validateKatNama());
+    }
 
     root.querySelectorAll('[data-kat-clay]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1046,13 +1171,29 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
     if (form) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (adminSubState.katSaving) return;
+        if (!validateKatNama()) {
+          namaInput?.focus();
+          return;
+        }
+        const cleanNama = adminSubState.katNama.trim();
+        adminSubState.katSaving = true;
+        const btn = root.querySelector('[data-kat-submit]');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Menyimpan…';
+        }
         const ok = adminSubState.katEditId
-          ? await handlers.onUpdateKategori(adminSubState.katEditId, adminSubState.katNama, adminSubState.katClay)
-          : await handlers.onAddKategori(adminSubState.katNama, adminSubState.katClay);
+          ? await handlers.onUpdateKategori(adminSubState.katEditId, cleanNama, adminSubState.katClay)
+          : await handlers.onAddKategori(cleanNama, adminSubState.katClay);
+        adminSubState.katSaving = false;
         if (ok) {
           adminSubState.katEditId = null;
           adminSubState.katNama = '';
           adminSubState.katClay = 'other';
+        } else if (btn) {
+          btn.disabled = false;
+          btn.textContent = adminSubState.katEditId ? 'Simpan Kategori' : 'Tambah Kategori';
         }
       });
     }
@@ -1082,9 +1223,67 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
     const namaInput = root.querySelector('#pel-nama-input');
     const nimInput = root.querySelector('#pel-nim-input');
     const kontakInput = root.querySelector('#pel-kontak-input');
-    if (namaInput) namaInput.addEventListener('input', (e) => (adminSubState.pelNama = e.target.value));
-    if (nimInput) nimInput.addEventListener('input', (e) => (adminSubState.pelNim = e.target.value));
-    if (kontakInput) kontakInput.addEventListener('input', (e) => (adminSubState.pelKontak = e.target.value));
+
+    const setPelErr = (key, inp, msg) => {
+      const slot = root.querySelector(`[data-pel-err="${key}"]`);
+      if (inp) {
+        if (msg) inp.setAttribute('aria-invalid', 'true');
+        else inp.removeAttribute('aria-invalid');
+      }
+      if (slot) {
+        slot.innerHTML = msg
+          ? `<p class="field-error">${icons.alertCircle('icon-14')}<span>${escHtml(msg)}</span></p>`
+          : '';
+      }
+      return !msg;
+    };
+
+    const validatePelField = (key) => {
+      if (key === 'nama') {
+        return setPelErr('nama', namaInput, adminSubState.pelNama.trim().length < 2 ? 'Nama pelapor wajib diisi (minimal 2 karakter).' : '');
+      }
+      if (key === 'nim') {
+        const nim = adminSubState.pelNim.trim();
+        const msg = !nim
+          ? 'NIM pelapor wajib diisi.'
+          : !/^[A-Za-z0-9.-]{3,30}$/.test(nim)
+            ? 'Format NIM tidak valid (3–30 karakter).'
+            : '';
+        return setPelErr('nim', nimInput, msg);
+      }
+      if (key === 'kontak') {
+        const kontak = adminSubState.pelKontak.trim();
+        const msg = !kontak
+          ? 'Kontak pelapor wajib diisi.'
+          : !isValidKontak(kontak)
+            ? 'Gunakan nomor HP Indonesia (08xx / 628xx, 10–14 digit) atau email valid.'
+            : '';
+        return setPelErr('kontak', kontakInput, msg);
+      }
+      return true;
+    };
+
+    if (namaInput) {
+      namaInput.addEventListener('input', (e) => {
+        adminSubState.pelNama = e.target.value;
+        if (namaInput.getAttribute('aria-invalid') === 'true') validatePelField('nama');
+      });
+      namaInput.addEventListener('blur', () => validatePelField('nama'));
+    }
+    if (nimInput) {
+      nimInput.addEventListener('input', (e) => {
+        adminSubState.pelNim = e.target.value;
+        if (nimInput.getAttribute('aria-invalid') === 'true') validatePelField('nim');
+      });
+      nimInput.addEventListener('blur', () => validatePelField('nim'));
+    }
+    if (kontakInput) {
+      kontakInput.addEventListener('input', (e) => {
+        adminSubState.pelKontak = e.target.value;
+        if (kontakInput.getAttribute('aria-invalid') === 'true') validatePelField('kontak');
+      });
+      kontakInput.addEventListener('blur', () => validatePelField('kontak'));
+    }
 
     const cancelBtn = root.querySelector('[data-pel-cancel]');
     if (cancelBtn) {
@@ -1101,19 +1300,37 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
     if (form) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (adminSubState.pelSaving) return;
+        const okNama = validatePelField('nama');
+        const okNim = validatePelField('nim');
+        const okKontak = validatePelField('kontak');
+        if (!okNama) return namaInput?.focus();
+        if (!okNim) return nimInput?.focus();
+        if (!okKontak) return kontakInput?.focus();
+
         const payload = {
-          nama: adminSubState.pelNama,
-          nim: adminSubState.pelNim,
-          kontak: adminSubState.pelKontak,
+          nama: adminSubState.pelNama.trim(),
+          nim: adminSubState.pelNim.trim(),
+          kontak: adminSubState.pelKontak.trim(),
         };
+        adminSubState.pelSaving = true;
+        const btn = root.querySelector('[data-pel-submit]');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Menyimpan…';
+        }
         const ok = adminSubState.pelEditId
           ? await handlers.onUpdatePelapor(adminSubState.pelEditId, payload)
           : await handlers.onAddPelapor(payload);
+        adminSubState.pelSaving = false;
         if (ok) {
           adminSubState.pelEditId = null;
           adminSubState.pelNama = '';
           adminSubState.pelNim = '';
           adminSubState.pelKontak = '';
+        } else if (btn) {
+          btn.disabled = false;
+          btn.textContent = adminSubState.pelEditId ? 'Simpan Pelapor' : 'Tambah Pelapor';
         }
       });
     }
@@ -1139,6 +1356,13 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
           if (p) handlers.onRequestDeletePelapor(p);
         });
       });
+      const resetPelBtn = tbody.querySelector('[data-pel-reset-filter]');
+      if (resetPelBtn) {
+        resetPelBtn.addEventListener('click', () => {
+          adminSubState.pelSearch = '';
+          rerenderEmbedded();
+        });
+      }
     };
     bindPelRowButtons();
 
@@ -1209,7 +1433,12 @@ export function bindEmbeddedAdminTab(tab, container, state, handlers, rerenderEm
         adminSubState.fromDate,
         adminSubState.toDate
       );
-      if (!printRekap(rekap, filteredReports)) {
+      if (
+        !printRekap(rekap, filteredReports, {
+          fromDate: adminSubState.fromDate,
+          toDate: adminSubState.toDate,
+        })
+      ) {
         handlers.onNotify('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', 'err');
       }
     });

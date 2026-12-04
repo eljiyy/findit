@@ -3,7 +3,7 @@
 import { icons } from '../icons.js';
 import { escHtml } from '../printDocs.js';
 import { IMG_FALLBACK_ATTR, resolveMediaUrl } from '../api.js';
-import { formatTanggalID, isValidKontak, todayISO } from '../state.js';
+import { STATUS_OPTIONS, formatTanggalID, isValidKontak, todayISO } from '../state.js';
 import { bindDropZone, renderCaseStatusBadge, renderDropZone, renderTipeBadge, renderVerifBadge } from '../ui.js';
 
 const BUILDING_LABEL = {
@@ -31,6 +31,7 @@ const decodeLoc = (value) => {
 const composerDraft = {
   key: null,
   tipe: 'Hilang',
+  status: 'Aktif',
   nama: '',
   locValue: '',
   ciri: '',
@@ -41,6 +42,7 @@ const composerDraft = {
   foto: null,
   rawFile: null,
   fotoRemoved: false,
+  submitting: false,
   errors: {},
 };
 
@@ -60,6 +62,7 @@ export function initComposerDraft(state) {
   const ownPelapor = state.session ? state.pelapor.find((p) => p.nim === state.session.nim) : null;
   composerDraft.key = draftKey;
   composerDraft.tipe = editing?.tipe ?? state.composerTipe ?? 'Hilang';
+  composerDraft.status = editing?.status ?? 'Aktif';
   composerDraft.nama = editing?.nama_barang ?? '';
   composerDraft.locValue = editing ? encodeLoc(editing.gedung, editing.lokasi) : '';
   composerDraft.ciri = editing?.ciri ?? '';
@@ -99,7 +102,7 @@ function renderPreviewCard(state) {
       </div>
       <div class="flex flex-wrap gap-2">
         ${renderTipeBadge(composerDraft.tipe)}
-        ${renderCaseStatusBadge(editing?.status || 'Aktif')}
+        ${renderCaseStatusBadge(composerDraft.status || editing?.status || 'Aktif')}
         ${renderVerifBadge('Menunggu')}
       </div>
       <p class="meta-mono">
@@ -299,6 +302,24 @@ export function renderReportComposer(state) {
                     })}
 
                     ${
+                      editing
+                        ? renderFieldShell({
+                            id: 'rf-status',
+                            label: 'Status laporan',
+                            required: true,
+                            hint: 'Pilih status terkini: Aktif, Cocok/Ditemukan, Dikembalikan, atau Ditutup.',
+                            controlHtml: `
+                              <select id="rf-status" class="field-input">
+                                ${STATUS_OPTIONS.map(
+                                  (st) => `<option value="${st}" ${composerDraft.status === st ? 'selected' : ''}>${st}</option>`
+                                ).join('')}
+                              </select>
+                            `,
+                          })
+                        : ''
+                    }
+
+                    ${
                       session?.role === 'admin'
                         ? renderFieldShell({
                             id: 'rf-pelapor',
@@ -397,22 +418,63 @@ export function bindReportComposer(container, state, handlers) {
     });
   });
 
+  const validateSingleField = (key) => {
+    if (key === 'nama') {
+      const msg = composerDraft.nama.trim().length < 2 ? 'Nama barang wajib diisi, minimal 2 karakter.' : '';
+      setFieldError('nama', msg, 'Contoh: Tumbler stainless navy 600 ml');
+      return !msg;
+    }
+    if (key === 'lokasi') {
+      const loc = composerDraft.locValue ? decodeLoc(composerDraft.locValue) : null;
+      const msg = !loc || !loc.gedung || !loc.lokasi ? 'Pilih lokasi kampus terlebih dahulu.' : '';
+      setFieldError('lokasi', msg, 'Pilih titik terdekat dari tempat kejadian.');
+      return !msg;
+    }
+    if (key === 'ciri') {
+      const msg = composerDraft.ciri.trim().length < 5 ? 'Deskripsi & ciri barang wajib diisi (minimal 5 karakter).' : '';
+      setFieldError('ciri', msg, 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.');
+      return !msg;
+    }
+    if (key === 'kategori') {
+      const msg = !composerDraft.idKategori ? 'Kategori barang wajib dipilih.' : '';
+      setFieldError('kategori', msg);
+      return !msg;
+    }
+    if (key === 'tanggal') {
+      let msg = '';
+      if (!composerDraft.tanggal) msg = 'Tanggal kejadian wajib diisi.';
+      else if (composerDraft.tanggal > todayISO()) msg = 'Tanggal kejadian tidak boleh di masa depan.';
+      setFieldError('tanggal', msg);
+      return !msg;
+    }
+    if (key === 'kontak') {
+      const msg = !isValidKontak(composerDraft.kontak)
+        ? 'Gunakan nomor HP Indonesia (08xx / 628xx, 10–14 digit) atau email valid.'
+        : '';
+      setFieldError('kontak', msg, 'Nomor HP atau email kampus. Hanya terlihat oleh petugas.');
+      return !msg;
+    }
+    return true;
+  };
+
   const namaInput = root.querySelector('#rf-nama');
   if (namaInput) {
     namaInput.addEventListener('input', (e) => {
       composerDraft.nama = e.target.value;
-      if (composerDraft.errors.nama) setFieldError('nama', '', 'Contoh: Tumbler stainless navy 600 ml');
+      if (composerDraft.errors.nama) validateSingleField('nama');
       updatePreview();
     });
+    namaInput.addEventListener('blur', () => validateSingleField('nama'));
   }
 
   const lokSelect = root.querySelector('#rf-lokasi');
   if (lokSelect) {
     lokSelect.addEventListener('change', (e) => {
       composerDraft.locValue = e.target.value;
-      if (composerDraft.errors.lokasi) setFieldError('lokasi', '', 'Pilih titik terdekat dari tempat kejadian.');
+      if (composerDraft.errors.lokasi) validateSingleField('lokasi');
       updatePreview();
     });
+    lokSelect.addEventListener('blur', () => validateSingleField('lokasi'));
   }
 
   const ciriInput = root.querySelector('#rf-ciri');
@@ -424,38 +486,46 @@ export function bindReportComposer(container, state, handlers) {
         ciriCounter.textContent = `${composerDraft.ciri.length} / 500`;
         ciriCounter.classList.toggle('is-near-limit', composerDraft.ciri.length >= 420);
       }
-      if (composerDraft.errors.ciri) {
-        setFieldError('ciri', '', 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.');
-      }
+      if (composerDraft.errors.ciri) validateSingleField('ciri');
       updatePreview();
     });
+    ciriInput.addEventListener('blur', () => validateSingleField('ciri'));
   }
 
   const katSelect = root.querySelector('#rf-kategori');
   if (katSelect) {
     katSelect.addEventListener('change', (e) => {
       composerDraft.idKategori = Number(e.target.value);
-      if (composerDraft.errors.kategori) setFieldError('kategori', '');
+      if (composerDraft.errors.kategori) validateSingleField('kategori');
       updatePreview();
     });
+    katSelect.addEventListener('blur', () => validateSingleField('kategori'));
   }
 
   const tglInput = root.querySelector('#rf-tanggal');
   if (tglInput) {
     tglInput.addEventListener('change', (e) => {
       composerDraft.tanggal = e.target.value;
-      if (composerDraft.errors.tanggal) setFieldError('tanggal', '');
+      validateSingleField('tanggal');
       updatePreview();
     });
+    tglInput.addEventListener('blur', () => validateSingleField('tanggal'));
   }
 
   const kontakInput = root.querySelector('#rf-kontak');
   if (kontakInput) {
     kontakInput.addEventListener('input', (e) => {
       composerDraft.kontak = e.target.value;
-      if (composerDraft.errors.kontak) {
-        setFieldError('kontak', '', 'Nomor HP atau email kampus. Hanya terlihat oleh petugas.');
-      }
+      if (composerDraft.errors.kontak) validateSingleField('kontak');
+    });
+    kontakInput.addEventListener('blur', () => validateSingleField('kontak'));
+  }
+
+  const statusSelect = root.querySelector('#rf-status');
+  if (statusSelect) {
+    statusSelect.addEventListener('change', (e) => {
+      composerDraft.status = e.target.value;
+      updatePreview();
     });
   }
 
@@ -527,33 +597,20 @@ export function bindReportComposer(container, state, handlers) {
   if (form) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (composerDraft.submitting) return;
       const loc = composerDraft.locValue ? decodeLoc(composerDraft.locValue) : null;
-      const next = {};
-      if (composerDraft.nama.trim().length < 2) next.nama = 'Nama barang wajib diisi, minimal 2 karakter.';
-      if (!loc || !loc.gedung || !loc.lokasi) next.lokasi = 'Pilih lokasi kampus.';
-      if (composerDraft.ciri.trim().length < 5) next.ciri = 'Deskripsi wajib diisi, minimal 5 karakter.';
-      if (!composerDraft.idKategori) next.kategori = 'Pilih kategori barang.';
-      if (!composerDraft.tanggal || composerDraft.tanggal > todayISO()) {
-        next.tanggal = 'Tanggal wajib diisi dan tidak boleh di masa depan.';
-      }
-      if (!isValidKontak(composerDraft.kontak)) {
-        next.kontak = 'Gunakan nomor HP (08xx / +62xx) atau email yang valid.';
-      }
-
-      setFieldError('nama', next.nama, 'Contoh: Tumbler stainless navy 600 ml');
-      setFieldError('lokasi', next.lokasi, 'Pilih titik terdekat dari tempat kejadian.');
-      setFieldError('ciri', next.ciri, 'Hindari mencantumkan PIN, kata sandi, atau kode rahasia.');
-      setFieldError('kategori', next.kategori);
-      setFieldError('tanggal', next.tanggal);
-      setFieldError('kontak', next.kontak, 'Nomor HP atau email kampus. Hanya terlihat oleh petugas.');
-
       const order = ['nama', 'lokasi', 'ciri', 'kategori', 'tanggal', 'kontak'];
-      const first = order.find((k) => next[k]);
-      if (first || !loc) {
-        if (first) root.querySelector(`#rf-${first}`)?.focus();
+      let firstInvalid = null;
+      order.forEach((key) => {
+        const valid = validateSingleField(key);
+        if (!valid && !firstInvalid) firstInvalid = key;
+      });
+      if (firstInvalid || !loc) {
+        if (firstInvalid) root.querySelector(`#rf-${firstInvalid}`)?.focus();
         return;
       }
 
+      composerDraft.submitting = true;
       const submitBtn = root.querySelector('[data-composer-submit]');
       if (submitBtn) {
         submitBtn.disabled = true;
@@ -563,6 +620,7 @@ export function bindReportComposer(container, state, handlers) {
       const ok = await handlers.onSubmit(
         {
           tipe: composerDraft.tipe,
+          status: state.editingReport ? composerDraft.status : 'Aktif',
           id_kategori: composerDraft.idKategori,
           id_pelapor: composerDraft.idPelapor,
           nama_barang: composerDraft.nama.trim(),
@@ -577,6 +635,7 @@ export function bindReportComposer(container, state, handlers) {
         state.editingReport?.id_laporan
       );
 
+      composerDraft.submitting = false;
       if (ok) {
         resetComposerDraft();
       } else if (submitBtn) {

@@ -1,5 +1,7 @@
 import pool from '../config/db.js';
+import { removeUploadFileSafe } from '../middlewares/uploadMiddleware.js';
 import { parseJsonArraySafe, parseJsonSafe, toSafeISOString } from '../utils/dataParsers.js';
+import { sanitizeText } from '../utils/validator.js';
 
 const CEK_KOSONG = { ktm: false, foto: false, waktu: false, saksi: false };
 
@@ -44,6 +46,7 @@ function mapClaimRow(row) {
 export async function listClaims(req, res, next) {
   try {
     const isAdmin = req.user.role === 'admin';
+    // Non-admin users ONLY see their own submitted claims (never leak other students' answers/evidence)
     const [rows] = isAdmin
       ? await pool.query('SELECT * FROM klaim_barang ORDER BY diajukan DESC, id_klaim DESC')
       : await pool.query('SELECT * FROM klaim_barang WHERE nim = ? ORDER BY diajukan DESC, id_klaim DESC', [
@@ -57,26 +60,39 @@ export async function listClaims(req, res, next) {
 
 export async function createClaim(req, res, next) {
   const conn = await pool.getConnection();
+  const cleanupUploadedFile = async () => {
+    if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+  };
   try {
     const id_laporan = Number(req.body.id_laporan);
-    if (!id_laporan) {
+    if (!Number.isInteger(id_laporan) || id_laporan <= 0) {
+      await cleanupUploadedFile();
       return res.status(400).json({ ok: false, message: 'ID laporan wajib diisi.' });
     }
 
     const [repRows] = await conn.query(
-      `SELECT l.id_laporan, l.status, p.nim AS pelapor_nim
+      `SELECT l.id_laporan, l.id_pelapor, l.status, p.nim AS pelapor_nim
        FROM laporan_barang l
        JOIN pelapor p ON p.id_pelapor = l.id_pelapor
        WHERE l.id_laporan = ? LIMIT 1`,
       [id_laporan]
     );
     if (repRows.length === 0) {
+      await cleanupUploadedFile();
       return res.status(404).json({ ok: false, message: 'Laporan barang tidak ditemukan.' });
     }
-    if (req.user.role !== 'admin' && repRows[0].pelapor_nim === req.user.nim) {
+
+    const item = repRows[0];
+    const isOwnItem =
+      (req.user.id_pelapor && Number(item.id_pelapor) === Number(req.user.id_pelapor)) ||
+      item.pelapor_nim === req.user.nim;
+
+    if (req.user.role !== 'admin' && isOwnItem) {
+      await cleanupUploadedFile();
       return res.status(400).json({ ok: false, message: 'Anda tidak dapat mengajukan klaim pada laporan Anda sendiri.' });
     }
-    if (repRows[0].status === 'Dikembalikan' || repRows[0].status === 'Ditutup') {
+    if (item.status === 'Dikembalikan' || item.status === 'Ditutup') {
+      await cleanupUploadedFile();
       return res.status(400).json({ ok: false, message: 'Laporan ini sudah selesai dan tidak menerima klaim baru.' });
     }
 
@@ -85,7 +101,8 @@ export async function createClaim(req, res, next) {
       [id_laporan, req.user.nim]
     );
     if (dupPending.length > 0) {
-      return res.status(409).json({
+      await cleanupUploadedFile();
+      return res.status(400).json({
         ok: false,
         message: `Anda sudah memiliki klaim aktif (${dupPending[0].kode}) yang menunggu verifikasi untuk barang ini.`,
       });
@@ -93,21 +110,23 @@ export async function createClaim(req, res, next) {
 
     const rawJawaban = parseJsonSafe(req.body.jawaban, []);
     if (!Array.isArray(rawJawaban) || rawJawaban.length === 0) {
+      await cleanupUploadedFile();
       return res.status(400).json({ ok: false, message: 'Jawaban verifikasi wajib diisi.' });
     }
 
-    const jawaban = rawJawaban.map((item) => ({
-      pertanyaan: String(item.pertanyaan || '').trim(),
-      jawaban: String(item.jawaban || '').trim(),
+    const jawaban = rawJawaban.slice(0, 10).map((itemAns) => ({
+      pertanyaan: sanitizeText(itemAns?.pertanyaan, 250),
+      jawaban: sanitizeText(itemAns?.jawaban, 500),
     }));
     if (jawaban.some((a) => a.jawaban.length < 3)) {
+      await cleanupUploadedFile();
       return res.status(400).json({ ok: false, message: 'Setiap jawaban wajib diisi minimal 3 karakter.' });
     }
 
-    const lampiran = req.file ? req.file.originalname : null;
+    const lampiran = req.file ? sanitizeText(req.file.originalname, 200) : null;
     const lampiranUrl = req.file ? `/uploads/${req.file.filename}` : null;
     const skor = estimateMatchScore(jawaban, Boolean(lampiran));
-    const kontak = req.user.nohp || req.user.email || '';
+    const kontak = sanitizeText(req.user.nohp || req.user.email || '', 150);
 
     await conn.beginTransaction();
     const [ins] = await conn.query(
@@ -116,8 +135,8 @@ export async function createClaim(req, res, next) {
        VALUES ('CLM-000', ?, ?, ?, ?, ?, ?, ?, NOW(), 'Menunggu', ?, ?)`,
       [
         id_laporan,
-        req.user.nim,
-        req.user.nama,
+        sanitizeText(req.user.nim, 30),
+        sanitizeText(req.user.nama, 120),
         kontak,
         JSON.stringify(jawaban),
         lampiran,
@@ -138,6 +157,7 @@ export async function createClaim(req, res, next) {
     });
   } catch (err) {
     await conn.rollback().catch(() => {});
+    await cleanupUploadedFile();
     return next(err);
   } finally {
     conn.release();
@@ -147,6 +167,9 @@ export async function createClaim(req, res, next) {
 export async function updateClaimChecklist(req, res, next) {
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID klaim tidak valid.' });
+    }
     const rawCek = req.body.cek || {};
     const cek = {
       ktm: Boolean(rawCek.ktm),
@@ -172,8 +195,11 @@ export async function decideClaim(req, res, next) {
   const conn = await pool.getConnection();
   try {
     const id = Number(req.params.id);
-    const decision = String(req.body.decision || '');
-    const reason = String(req.body.reason || '').trim();
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID klaim tidak valid.' });
+    }
+    const decision = sanitizeText(req.body.decision, 20);
+    const reason = sanitizeText(req.body.reason, 255);
 
     if (!['approve', 'reject'].includes(decision)) {
       return res.status(400).json({ ok: false, message: 'Keputusan harus approve atau reject.' });

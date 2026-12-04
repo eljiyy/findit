@@ -8,6 +8,7 @@ export function signToken(user) {
   return jwt.sign(
     {
       id: user.id,
+      id_pelapor: user.id_pelapor ?? null,
       nim: user.nim,
       nama: user.nama,
       email: user.email,

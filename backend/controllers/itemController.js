@@ -1,27 +1,47 @@
 import pool from '../config/db.js';
-import { isValidKontak } from './authController.js';
+import { removeUploadFileSafe } from '../middlewares/uploadMiddleware.js';
 import { parseJsonArraySafe, toSafeDateString, toSafeISOString } from '../utils/dataParsers.js';
-
-const BUILDINGS = new Set(['Gedung Utama', 'Techno', 'TA', 'RTF', 'Area Lainnya']);
-const STATUS_OPTIONS = new Set(['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup']);
-const VERIF_OPTIONS = new Set(['Menunggu', 'Valid', 'Tidak Valid']);
-
-function todayISO() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+import {
+  CAMPUS_BUILDINGS,
+  CAMPUS_SECURITY_WA,
+  PRO13_STATUSES,
+  PRO13_TIPES,
+  PRO13_VERIF,
+  isValidDateNotFuture,
+  isValidKontak,
+  maskContact,
+  sanitizeText,
+  todayISO,
+} from '../utils/validator.js';
 
 export function formatKodeLaporan(id) {
   return `FND-${String(id).padStart(3, '0')}`;
 }
 
-export function mapRowToLaporanView(row, sessionUser) {
+function isReportOwner(row, sessionUser) {
+  if (!sessionUser) return false;
+  if (sessionUser.id_pelapor && Number(row.id_pelapor) === Number(sessionUser.id_pelapor)) {
+    return true;
+  }
+  return Boolean(sessionUser.nim && row.pelapor_nim === sessionUser.nim);
+}
+
+async function getApprovedClaimItemIds(sessionUser) {
+  if (!sessionUser || sessionUser.role === 'admin' || !sessionUser.nim) {
+    return new Set();
+  }
+  const [rows] = await pool.query(
+    "SELECT DISTINCT id_laporan FROM klaim_barang WHERE nim = ? AND status = 'Disetujui'",
+    [sessionUser.nim]
+  );
+  return new Set(rows.map((r) => Number(r.id_laporan)));
+}
+
+export function mapRowToLaporanView(row, sessionUser, approvedItemIds = new Set()) {
   const isAdmin = sessionUser?.role === 'admin';
-  const isOwner = Boolean(sessionUser && row.pelapor_nim === sessionUser.nim);
-  const canSeePrivate = isAdmin || isOwner;
+  const isOwner = isReportOwner(row, sessionUser);
+  const hasApprovedClaim = approvedItemIds.has(Number(row.id_laporan));
+  const canSeePrivate = isAdmin || isOwner || hasApprovedClaim;
 
   const rawPelapor = {
     id_pelapor: row.id_pelapor,
@@ -43,7 +63,7 @@ export function mapRowToLaporanView(row, sessionUser) {
     status: row.status,
     verifikasi: row.verifikasi,
     catatan_admin: row.catatan_admin || '',
-    kontak: canSeePrivate ? row.kontak : 'Terlindungi · Verifikasi via Petugas',
+    kontak: canSeePrivate ? row.kontak : maskContact(row.kontak),
     foto: row.foto || '/images/bgpoltek.jpeg',
     dibuat: toSafeISOString(row.dibuat, new Date().toISOString()),
     bukti_pertanyaan: parseJsonArraySafe(row.bukti_pertanyaan, []),
@@ -51,13 +71,15 @@ export function mapRowToLaporanView(row, sessionUser) {
     kategori_nama: row.nama_kategori || 'Lainnya',
     kategori_clay: row.clay_key || 'other',
     kontak_termasking: !canSeePrivate,
+    kontak_disamarkan: !canSeePrivate,
+    kontak_pos_keamanan: CAMPUS_SECURITY_WA,
     pelapor: canSeePrivate
       ? rawPelapor
       : {
           ...rawPelapor,
           nama: rawPelapor.nim === '0000000001' ? 'Petugas Keamanan Kampus' : 'Mahasiswa Polibatam',
           nim: '••••••••••',
-          kontak: 'Terlindungi',
+          kontak: maskContact(rawPelapor.kontak),
         },
   };
 }
@@ -77,7 +99,7 @@ const JOIN_SELECT = `
 
 export async function listItems(req, res, next) {
   try {
-    const { statusTab = '', location = '', categories = '', q = '' } = req.query;
+    const { statusTab = '', status = '', location = '', categories = '', q = '' } = req.query;
     const where = [];
     const params = [];
 
@@ -89,14 +111,23 @@ export async function listItems(req, res, next) {
       where.push("l.status IN ('Dikembalikan', 'Ditutup')");
     }
 
+    if (status && PRO13_STATUSES.has(String(status))) {
+      where.push('l.status = ?');
+      params.push(String(status));
+    }
+
     if (location === 'utama') {
       where.push("l.gedung = 'Gedung Utama'");
     } else if (location === 'tekno') {
       where.push("l.gedung = 'Techno'");
+    } else if (location === 'ta') {
+      where.push("l.gedung = 'TA'");
     } else if (location === 'parkir') {
-      where.push("LOWER(l.lokasi) LIKE '%parkir%'");
+      where.push('LOWER(l.lokasi) LIKE ?');
+      params.push('%parkir%');
     } else if (location === 'kantin') {
-      where.push("LOWER(l.lokasi) LIKE '%kantin%'");
+      where.push('LOWER(l.lokasi) LIKE ?');
+      params.push('%kantin%');
     }
 
     const catTokens = String(categories || '')
@@ -124,7 +155,7 @@ export async function listItems(req, res, next) {
       }
     }
 
-    const search = String(q || '').trim().toLowerCase();
+    const search = sanitizeText(q, 100).toLowerCase();
     if (search) {
       const like = `%${search}%`;
       where.push(
@@ -135,9 +166,27 @@ export async function listItems(req, res, next) {
 
     const sql = `${JOIN_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY l.tanggal DESC, l.id_laporan DESC`;
     const [rows] = await pool.query(sql, params);
-    const items = rows.map((row) => mapRowToLaporanView(row, req.user));
+    const approvedItemIds = await getApprovedClaimItemIds(req.user);
+    const items = rows.map((row) => mapRowToLaporanView(row, req.user, approvedItemIds));
 
     return res.json({ ok: true, data: items });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function getItemById(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    }
+    const [rows] = await pool.query(`${JOIN_SELECT} WHERE l.id_laporan = ? LIMIT 1`, [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ ok: false, message: 'Laporan tidak ditemukan.' });
+    }
+    const approvedItemIds = await getApprovedClaimItemIds(req.user);
+    return res.json({ ok: true, data: mapRowToLaporanView(rows[0], req.user, approvedItemIds) });
   } catch (err) {
     return next(err);
   }
@@ -167,52 +216,78 @@ export async function getPublicStats(_req, res, next) {
   }
 }
 
-async function validateLaporanPayload(body) {
-  const tipe = String(body.tipe || '');
+async function validateAndCleanLaporanPayload(body) {
+  const tipe = sanitizeText(body.tipe, 20);
   const id_kategori = Number(body.id_kategori);
-  const nama_barang = String(body.nama_barang || '').trim();
-  const tanggal = String(body.tanggal || '').slice(0, 10);
-  const gedung = String(body.gedung || '');
-  const lokasi = String(body.lokasi || '').trim();
-  const ciri = String(body.ciri || '').trim();
-  const kontak = String(body.kontak || '').trim();
+  const nama_barang = sanitizeText(body.nama_barang, 160);
+  const gedung = sanitizeText(body.gedung, 40);
+  const lokasi = sanitizeText(body.lokasi, 180);
+  const ciri = sanitizeText(body.ciri, 1000);
+  const kontak = sanitizeText(body.kontak, 150);
+  const status = body.status !== undefined && body.status !== '' ? sanitizeText(body.status, 30) : '';
 
-  if (!['Hilang', 'Ditemukan'].includes(tipe)) return 'Tipe laporan wajib dipilih.';
-  if (!id_kategori) return 'Kategori barang wajib dipilih.';
+  if (!PRO13_TIPES.has(tipe)) return { error: 'Tipe laporan wajib dipilih (Hilang atau Ditemukan).' };
+  if (!Number.isInteger(id_kategori) || id_kategori <= 0) return { error: 'Kategori barang wajib dipilih.' };
+
   const [katRows] = await pool.query('SELECT id_kategori FROM kategori_barang WHERE id_kategori = ? LIMIT 1', [
     id_kategori,
   ]);
-  if (katRows.length === 0) return 'Kategori barang tidak ditemukan.';
-  if (nama_barang.length < 2) return 'Nama barang wajib diisi minimal 2 karakter.';
-  if (!tanggal) return 'Tanggal kejadian wajib diisi.';
-  if (tanggal > todayISO()) return 'Tanggal kejadian tidak boleh di masa depan.';
-  if (!BUILDINGS.has(gedung)) return 'Gedung Polibatam tidak valid.';
-  if (lokasi.length < 2) return 'Lokasi spesifik wajib diisi.';
-  if (ciri.length < 5) return 'Ciri-ciri fisik barang wajib diisi (minimal 5 karakter).';
+  if (katRows.length === 0) return { error: 'Kategori barang tidak ditemukan.' };
+  if (nama_barang.length < 2) return { error: 'Nama barang wajib diisi minimal 2 karakter.' };
+
+  const dateCheck = isValidDateNotFuture(body.tanggal);
+  if (!dateCheck.ok) return { error: dateCheck.message };
+
+  if (!CAMPUS_BUILDINGS.has(gedung)) return { error: 'Gedung Polibatam tidak valid.' };
+  if (lokasi.length < 2) return { error: 'Lokasi spesifik wajib diisi.' };
+  if (ciri.length < 5) return { error: 'Ciri-ciri fisik barang wajib diisi (minimal 5 karakter).' };
   if (!isValidKontak(kontak)) {
-    return 'Kontak wajib valid: gunakan nomor HP (08xx / +62xx) atau alamat email.';
+    return { error: 'Kontak wajib valid: gunakan nomor HP Indonesia (08xx / 628xx) atau email.' };
   }
-  return '';
+  if (status && !PRO13_STATUSES.has(status)) {
+    return { error: 'Status laporan harus salah satu dari: Aktif, Cocok/Ditemukan, Dikembalikan, atau Ditutup.' };
+  }
+
+  return {
+    error: '',
+    cleaned: {
+      tipe,
+      id_kategori,
+      nama_barang,
+      tanggal: dateCheck.date,
+      gedung,
+      lokasi,
+      ciri,
+      kontak,
+      status,
+    },
+  };
 }
 
 export async function createItem(req, res, next) {
   try {
-    const errMsg = await validateLaporanPayload(req.body);
-    if (errMsg) return res.status(400).json({ ok: false, message: errMsg });
+    const { error, cleaned } = await validateAndCleanLaporanPayload(req.body);
+    if (error) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+      return res.status(400).json({ ok: false, message: error });
+    }
 
     let idPelapor = Number(req.body.id_pelapor || 0);
-    if (req.user.role === 'admin' && idPelapor > 0) {
+    if (req.user.role === 'admin' && Number.isInteger(idPelapor) && idPelapor > 0) {
       const [pCheck] = await pool.query('SELECT id_pelapor FROM pelapor WHERE id_pelapor = ? LIMIT 1', [idPelapor]);
-      if (pCheck.length === 0) return res.status(400).json({ ok: false, message: 'Data pelapor tidak ditemukan.' });
+      if (pCheck.length === 0) {
+        if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+        return res.status(400).json({ ok: false, message: 'Data pelapor tidak ditemukan.' });
+      }
     } else {
       const [pOwn] = await pool.query('SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1', [req.user.nim]);
       if (pOwn.length > 0) {
         idPelapor = pOwn[0].id_pelapor;
       } else {
         const [insPel] = await pool.query('INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)', [
-          req.user.nama,
-          req.user.nim,
-          req.user.nohp || req.user.email || req.body.kontak.trim(),
+          sanitizeText(req.user.nama, 120),
+          sanitizeText(req.user.nim, 30),
+          sanitizeText(req.user.nohp || req.user.email || cleaned.kontak, 150),
         ]);
         idPelapor = insPel.insertId;
       }
@@ -229,15 +304,15 @@ export async function createItem(req, res, next) {
        (id_kategori, id_pelapor, tipe, nama_barang, tanggal, gedung, lokasi, ciri, status, verifikasi, catatan_admin, kontak, foto, dibuat, bukti_pertanyaan)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Aktif', 'Menunggu', '', ?, ?, NOW(), ?)`,
       [
-        Number(req.body.id_kategori),
+        cleaned.id_kategori,
         idPelapor,
-        req.body.tipe,
-        req.body.nama_barang.trim(),
-        String(req.body.tanggal).slice(0, 10),
-        req.body.gedung,
-        req.body.lokasi.trim(),
-        req.body.ciri.trim(),
-        req.body.kontak.trim(),
+        cleaned.tipe,
+        cleaned.nama_barang,
+        cleaned.tanggal,
+        cleaned.gedung,
+        cleaned.lokasi,
+        cleaned.ciri,
+        cleaned.kontak,
         fotoPath,
         JSON.stringify(defaultQuestions),
       ]
@@ -252,6 +327,7 @@ export async function createItem(req, res, next) {
       data: created,
     });
   } catch (err) {
+    if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
     return next(err);
   }
 }
@@ -259,21 +335,31 @@ export async function createItem(req, res, next) {
 export async function updateItem(req, res, next) {
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    }
+
     const [existingRows] = await pool.query(`${JOIN_SELECT} WHERE l.id_laporan = ? LIMIT 1`, [id]);
     if (existingRows.length === 0) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(404).json({ ok: false, message: 'Laporan tidak ditemukan.' });
     }
     const existing = existingRows[0];
     const isAdmin = req.user.role === 'admin';
-    if (!isAdmin && existing.pelapor_nim !== req.user.nim) {
+    if (!isAdmin && !isReportOwner(existing, req.user)) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
       return res.status(403).json({ ok: false, message: 'Anda hanya dapat mengubah laporan milik Anda sendiri.' });
     }
 
-    const errMsg = await validateLaporanPayload(req.body);
-    if (errMsg) return res.status(400).json({ ok: false, message: errMsg });
+    const { error, cleaned } = await validateAndCleanLaporanPayload(req.body);
+    if (error) {
+      if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
+      return res.status(400).json({ ok: false, message: error });
+    }
 
     let idPelapor = existing.id_pelapor;
-    if (isAdmin && Number(req.body.id_pelapor) > 0) {
+    if (isAdmin && Number.isInteger(Number(req.body.id_pelapor)) && Number(req.body.id_pelapor) > 0) {
       const [pCheck] = await pool.query('SELECT id_pelapor FROM pelapor WHERE id_pelapor = ? LIMIT 1', [
         Number(req.body.id_pelapor),
       ]);
@@ -281,34 +367,48 @@ export async function updateItem(req, res, next) {
     }
 
     let nextFoto = existing.foto;
+    let oldUploadToRemove = null;
     if (req.file) {
       nextFoto = `/uploads/${req.file.filename}`;
+      if (existing.foto && existing.foto.startsWith('/uploads/')) {
+        oldUploadToRemove = existing.foto;
+      }
     } else if (req.body.remove_foto === 'true') {
       nextFoto = '/images/bgpoltek.jpeg';
+      if (existing.foto && existing.foto.startsWith('/uploads/')) {
+        oldUploadToRemove = existing.foto;
+      }
     }
 
+    const nextStatus = cleaned.status || existing.status;
     const resetVerif = !isAdmin;
+
     await pool.query(
       `UPDATE laporan_barang
-       SET id_kategori = ?, id_pelapor = ?, tipe = ?, nama_barang = ?, tanggal = ?, gedung = ?, lokasi = ?, ciri = ?, kontak = ?, foto = ?,
+       SET id_kategori = ?, id_pelapor = ?, tipe = ?, nama_barang = ?, tanggal = ?, gedung = ?, lokasi = ?, ciri = ?, status = ?, kontak = ?, foto = ?,
            verifikasi = ?, catatan_admin = ?
        WHERE id_laporan = ?`,
       [
-        Number(req.body.id_kategori),
+        cleaned.id_kategori,
         idPelapor,
-        req.body.tipe,
-        req.body.nama_barang.trim(),
-        String(req.body.tanggal).slice(0, 10),
-        req.body.gedung,
-        req.body.lokasi.trim(),
-        req.body.ciri.trim(),
-        req.body.kontak.trim(),
+        cleaned.tipe,
+        cleaned.nama_barang,
+        cleaned.tanggal,
+        cleaned.gedung,
+        cleaned.lokasi,
+        cleaned.ciri,
+        nextStatus,
+        cleaned.kontak,
         nextFoto,
         resetVerif ? 'Menunggu' : existing.verifikasi,
         resetVerif ? '' : existing.catatan_admin || '',
         id,
       ]
     );
+
+    if (oldUploadToRemove) {
+      await removeUploadFileSafe(oldUploadToRemove);
+    }
 
     const [rows] = await pool.query(`${JOIN_SELECT} WHERE l.id_laporan = ? LIMIT 1`, [id]);
     return res.json({
@@ -317,6 +417,7 @@ export async function updateItem(req, res, next) {
       data: mapRowToLaporanView(rows[0], req.user),
     });
   } catch (err) {
+    if (req.file) await removeUploadFileSafe(`/uploads/${req.file.filename}`);
     return next(err);
   }
 }
@@ -324,8 +425,11 @@ export async function updateItem(req, res, next) {
 export async function updateItemStatus(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const status = String(req.body.status || '');
-    if (!STATUS_OPTIONS.has(status)) {
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    }
+    const status = sanitizeText(req.body.status, 30);
+    if (!PRO13_STATUSES.has(status)) {
       return res.status(400).json({ ok: false, message: 'Status laporan tidak valid.' });
     }
     const [result] = await pool.query('UPDATE laporan_barang SET status = ? WHERE id_laporan = ?', [status, id]);
@@ -341,9 +445,12 @@ export async function updateItemStatus(req, res, next) {
 export async function updateItemVerifikasi(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const verifikasi = String(req.body.verifikasi || '');
-    const catatan_admin = String(req.body.catatan_admin || '').trim();
-    if (!VERIF_OPTIONS.has(verifikasi)) {
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    }
+    const verifikasi = sanitizeText(req.body.verifikasi, 30);
+    const catatan_admin = sanitizeText(req.body.catatan_admin, 255);
+    if (!PRO13_VERIF.has(verifikasi)) {
       return res.status(400).json({ ok: false, message: 'Status verifikasi tidak valid.' });
     }
     if (verifikasi === 'Tidak Valid' && !catatan_admin) {
@@ -369,6 +476,40 @@ export async function deleteItem(req, res, next) {
   const conn = await pool.getConnection();
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ ok: false, message: 'ID laporan tidak valid.' });
+    }
+
+    const [existingRows] = await conn.query(
+      `SELECT l.id_laporan, l.id_pelapor, l.foto, p.nim AS pelapor_nim
+       FROM laporan_barang l
+       JOIN pelapor p ON p.id_pelapor = l.id_pelapor
+       WHERE l.id_laporan = ?
+       LIMIT 1`,
+      [id]
+    );
+    if (existingRows.length === 0) {
+      return res.status(404).json({ ok: false, message: 'Laporan tidak ditemukan.' });
+    }
+
+    const existing = existingRows[0];
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && !isReportOwner(existing, req.user)) {
+      return res.status(403).json({
+        ok: false,
+        message: 'Anda hanya dapat menghapus laporan milik Anda sendiri.',
+      });
+    }
+
+    const [claimFiles] = await conn.query(
+      'SELECT lampiran_url FROM klaim_barang WHERE id_laporan = ? AND lampiran_url IS NOT NULL',
+      [id]
+    );
+    const orphanUploads = [
+      existing.foto,
+      ...claimFiles.map((c) => c.lampiran_url),
+    ].filter((u) => typeof u === 'string' && u.startsWith('/uploads/'));
+
     await conn.beginTransaction();
     await conn.query('DELETE FROM klaim_barang WHERE id_laporan = ?', [id]);
     const [result] = await conn.query('DELETE FROM laporan_barang WHERE id_laporan = ?', [id]);
@@ -377,6 +518,9 @@ export async function deleteItem(req, res, next) {
       return res.status(404).json({ ok: false, message: 'Laporan tidak ditemukan.' });
     }
     await conn.commit();
+
+    await Promise.all(orphanUploads.map((u) => removeUploadFileSafe(u)));
+
     return res.json({ ok: true, message: `Laporan ${formatKodeLaporan(id)} berhasil dihapus.` });
   } catch (err) {
     await conn.rollback().catch(() => {});

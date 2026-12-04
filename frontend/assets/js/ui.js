@@ -3,7 +3,7 @@
 import { icons } from './icons.js';
 import { escHtml } from './printDocs.js';
 import { IMG_FALLBACK_ATTR, resolveMediaUrl } from './api.js';
-import { ADMIN_WA_NUMBER, formatRelativeTimeID } from './state.js';
+import { ADMIN_WA_NUMBER, STATUS_OPTIONS, formatRelativeTimeID } from './state.js';
 
 /* ==================== TOP PROGRESS BAR ==================== */
 let progressTimer = null;
@@ -58,13 +58,14 @@ export function renderTipeBadge(tipe) {
 
 export function renderCaseStatusBadge(status) {
   const tone =
-    status === 'Dikembalikan' || status === 'Ditutup'
+    status === 'Dikembalikan'
       ? 'badge-green'
       : status === 'Cocok/Ditemukan'
         ? 'badge-amber'
-        : 'badge-neutral';
-  const label = status === 'Dikembalikan' || status === 'Ditutup' ? `Selesai · ${status}` : status;
-  return `<span class="badge-status ${tone}">${escHtml(label)}</span>`;
+        : status === 'Ditutup'
+          ? 'badge-closed'
+          : 'badge-neutral';
+  return `<span class="badge-status ${tone}">${escHtml(status || 'Aktif')}</span>`;
 }
 
 export function renderVerifBadge(verifikasi) {
@@ -254,8 +255,9 @@ export function bindDropZone(container, id, { onSelect, onClear }) {
 export const LOCATION_CHIPS = [
   { key: 'utama', label: 'Gedung Utama' },
   { key: 'tekno', label: 'Gedung Tekno' },
-  { key: 'parkir', label: 'Parkiran' },
+  { key: 'ta', label: 'Tower A' },
   { key: 'kantin', label: 'Kantin' },
+  { key: 'parkir', label: 'Parkiran' },
 ];
 
 export const CATEGORY_GROUPS = [
@@ -313,6 +315,26 @@ export function renderLocationChips(value, scope = 'feed') {
   return `<div role="group" aria-label="Lokasi kampus" class="${isPanel ? 'chip-grid-2' : 'chip-group'}">${chips}</div>`;
 }
 
+export function renderStatusFilterChips(value, scope = 'feed') {
+  const isPanel = scope === 'feed-desktop' || scope === 'feed-drawer';
+  const btns = STATUS_OPTIONS.map((status) => {
+    const active = value === status;
+    return `
+      <button
+        type="button"
+        aria-pressed="${active ? 'true' : 'false'}"
+        data-case-status-chip="${escHtml(status)}"
+        data-scope="${scope}"
+        class="filter-chip ${isPanel ? 'filter-chip--grid' : ''} ${active ? 'is-active' : ''}"
+      >
+        ${active ? icons.check('icon-12') : ''}
+        <span class="truncate">${escHtml(status)}</span>
+      </button>
+    `;
+  }).join('');
+  return `<div role="group" aria-label="Status laporan" class="${isPanel ? 'chip-grid-2' : 'chip-group'}">${btns}</div>`;
+}
+
 export function renderCategoryToggles(groups, scope = 'feed') {
   const isPanel = scope === 'feed-desktop' || scope === 'feed-drawer';
   const btns = CATEGORY_GROUPS.map((g) => {
@@ -350,29 +372,34 @@ export function renderFilterBar({ idPrefix = 'feed', location, groups, query, ha
   `;
 }
 
-/* ==================== ITEM CARD & FEED STATES ==================== */
-export function renderItemCard(item) {
-  const waHref = `https://wa.me/${ADMIN_WA_NUMBER}?text=${encodeURIComponent(
-    `Halo Petugas FindIt, saya ingin menanyakan laporan #${item.kode_laporan} "${item.nama_barang}" di ${item.lokasi}.`
-  )}`;
+/* ==================== SMART WHATSAPP & ITEM CARD ==================== */
+export function buildSmartWhatsAppUrl(item, session = null) {
+  const userName = session?.nama || 'Sivitas';
+  const rawContact = !item?.kontak_termasking ? String(item?.kontak || '').trim() : '';
+  const digitsOnly = rawContact.replace(/\D/g, '');
+  let targetPhone = ADMIN_WA_NUMBER;
+  if (/^08[0-9]{8,12}$/.test(digitsOnly)) {
+    targetPhone = `62${digitsOnly.slice(1)}`;
+  } else if (/^628[0-9]{8,12}$/.test(digitsOnly)) {
+    targetPhone = digitsOnly;
+  }
+  const message = `Halo, saya ${userName} dari Polibatam melihat laporan ${item.tipe} #${item.kode_laporan} (${item.nama_barang}) di aplikasi FindIt Polibatam. Saya ingin mengonfirmasi terkait barang tersebut.`;
+  return `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`;
+}
+
+export function renderItemCard(item, index = 0, session = null) {
+  const waHref = buildSmartWhatsAppUrl(item, session);
   const fotoUrl = resolveMediaUrl(item.foto);
+  const staggerIdx = Math.min(Math.max(0, Number(index) || 0), 7);
 
   return `
-    <article class="item-card" data-item-id="${item.id_laporan}">
+    <article class="item-card" data-item-id="${item.id_laporan}" style="--card-idx:${staggerIdx};">
       <div class="item-card__media">
         <img src="${escHtml(fotoUrl)}" alt="${escHtml(item.nama_barang)}" loading="lazy" ${IMG_FALLBACK_ATTR} class="item-card__img" />
       </div>
 
       <div class="item-card__meta-row">
-        <button
-          type="button"
-          class="font-mono-id item-card__copy-id"
-          data-copy-id="${escHtml(item.kode_laporan)}"
-          aria-label="Salin ID ${escHtml(item.kode_laporan)}"
-        >
-          <span>#${escHtml(item.kode_laporan)}</span>
-          <span class="item-card__copy-icon" data-copy-icon>${icons.copy('icon-12')}</span>
-        </button>
+        <span class="font-mono-id item-card__code-pill">#${escHtml(item.kode_laporan)}</span>
         <time datetime="${escHtml(item.dibuat)}" class="meta-mono">
           ${escHtml(formatRelativeTimeID(item.dibuat, item.tanggal))}
         </time>
@@ -380,10 +407,17 @@ export function renderItemCard(item) {
 
       <h3 class="item-card__title">${escHtml(item.nama_barang)}</h3>
 
-      <p class="item-card__loc" title="${escHtml(item.lokasi)}">
-        ${icons.mapPin('icon-12')}
-        <span class="truncate">${escHtml(item.lokasi)}</span>
-      </p>
+      <div class="item-card__tags">
+        <span class="item-card__loc" title="${escHtml(item.lokasi)}">
+          ${icons.mapPin('icon-12 shrink-0')}
+          <span class="truncate">${escHtml(item.lokasi)}</span>
+        </span>
+        ${
+          item.kategori_nama
+            ? `<span class="item-card__cat-pill">${escHtml(item.kategori_nama)}</span>`
+            : ''
+        }
+      </div>
 
       <p class="item-card__desc">${escHtml(item.ciri)}</p>
 
@@ -398,21 +432,33 @@ export function renderItemCard(item) {
           type="button"
           class="card-link"
           data-inspect-id="${item.id_laporan}"
-          aria-label="Detail & Info: ${escHtml(item.nama_barang)}"
+          aria-label="Detail & Verifikasi: ${escHtml(item.nama_barang)}"
         >
-          <span>Detail &amp; Info</span>
+          <span>Detail &amp; Verifikasi</span>
           <span class="card-link__arrow">${icons.arrowRight('icon-14')}</span>
         </button>
-        <a
-          href="${escHtml(waHref)}"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="wa-handoff"
-          aria-label="Tanya petugas via WhatsApp tentang #${escHtml(item.kode_laporan)}"
-          title="WhatsApp petugas"
-        >
-          ${icons.messageCircle('icon-14')}
-        </a>
+        <div class="item-card__footer-actions">
+          <button
+            type="button"
+            class="item-card__copy-micro font-mono-id"
+            data-copy-id="${escHtml(item.kode_laporan)}"
+            title="Salin kode #${escHtml(item.kode_laporan)}"
+            aria-label="Salin kode #${escHtml(item.kode_laporan)}"
+          >
+            <span data-copy-icon>${icons.copy('icon-12')}</span>
+            <span data-copy-label>#${escHtml(item.kode_laporan)}</span>
+          </button>
+          <a
+            href="${escHtml(waHref)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="wa-handoff"
+            aria-label="WhatsApp cepat tentang #${escHtml(item.kode_laporan)}"
+            title="Konfirmasi via WhatsApp"
+          >
+            ${icons.messageCircle('icon-14')}
+          </a>
+        </div>
       </div>
     </article>
   `;
@@ -436,18 +482,18 @@ export function bindItemCards(root, onInspect) {
         // clipboard unavailable
       }
       btn.setAttribute('aria-label', `ID ${code} tersalin`);
+      btn.classList.add('is-copied');
       const iconSpan = btn.querySelector('[data-copy-icon]');
       if (iconSpan) {
-        iconSpan.style.opacity = '1';
-        iconSpan.innerHTML = icons.check('icon-14');
+        iconSpan.innerHTML = icons.check('icon-12');
       }
       window.setTimeout(() => {
-        btn.setAttribute('aria-label', `Salin ID ${code}`);
+        btn.setAttribute('aria-label', `Salin kode #${code}`);
+        btn.classList.remove('is-copied');
         if (iconSpan) {
-          iconSpan.style.opacity = '';
-          iconSpan.innerHTML = icons.copy('icon-14');
+          iconSpan.innerHTML = icons.copy('icon-12');
         }
-      }, 1600);
+      }, 1500);
     });
   });
 }
@@ -481,25 +527,38 @@ export function renderSkeletonCard() {
   `;
 }
 
-export function renderEmptyState({ compact = false, showReset = true } = {}) {
-  const emptyImg = resolveMediaUrl('assets/images/clay/empty-magnifier.jpg');
+export function renderEmptyMagnifierSvg() {
+  return `
+    <svg class="empty-svg-illus" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="8" y="14" width="60" height="68" rx="12" fill="var(--bg-surface)" stroke="var(--border-hairline)" stroke-width="1.5"/>
+      <line x1="20" y1="30" x2="48" y2="30" stroke="var(--border-field)" stroke-width="2" stroke-linecap="round"/>
+      <line x1="20" y1="40" x2="40" y2="40" stroke="var(--border-hairline)" stroke-width="2" stroke-linecap="round"/>
+      <line x1="20" y1="50" x2="34" y2="50" stroke="var(--border-hairline)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="58" cy="56" r="19" fill="var(--bg-canvas)" stroke="var(--ink)" stroke-width="2.2"/>
+      <circle cx="58" cy="56" r="12" stroke="var(--accent-clay)" stroke-width="1.5" stroke-dasharray="3 3"/>
+      <line x1="72" y1="70" x2="84" y2="82" stroke="var(--ink)" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+export function renderEmptyState({ compact = false, showReset = true, subtext = '' } = {}) {
   return `
     <div class="empty-state ${compact ? 'empty-state--compact' : ''}">
-      <div class="empty-state__frame">
-        <img src="${escHtml(emptyImg)}" alt="Tidak ada laporan cocok" ${IMG_FALLBACK_ATTR} />
+      <div class="empty-state__svg-wrap">
+        ${renderEmptyMagnifierSvg()}
       </div>
       <div class="flex-col items-center gap-1">
         <p class="meta-mono uppercase-track">0 hasil</p>
         <h2 class="font-display font-bold tracking-editorial text-ink ${compact ? 'text-lg' : 'text-xl'}">
-          Belum ada laporan yang cocok
+          Data tidak ditemukan
         </h2>
-        <p class="text-sm leading-6 text-muted" style="max-width:24rem;">
-          Coba ubah kata kunci atau bersihkan pilihan lokasi dan kategori.
+        <p class="text-sm leading-6 text-muted" style="max-width:25rem;">
+          ${escHtml(subtext || 'Tidak ada laporan yang sesuai dengan kata kunci, lokasi, kategori, atau status yang dipilih.')}
         </p>
       </div>
       ${
         showReset
-          ? `<button type="button" data-empty-reset class="secondary-btn px-5 text-sm">Reset Filter</button>`
+          ? `<button type="button" data-empty-reset class="secondary-btn px-5 text-sm">Reset Semua Filter</button>`
           : ''
       }
     </div>
