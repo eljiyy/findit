@@ -1,16 +1,9 @@
 <?php
-// ============================================================================
-// FILE: tambah_laporan.php
-// Fungsi: Form 1 kolom untuk menambah laporan barang hilang atau ditemukan,
-//         lengkap dengan validasi input wajib dan penyimpanan data pelapor.
-// ============================================================================
-
 require_once 'koneksi.php';
 cek_login();
 
 $is_admin = ($_SESSION['role'] === 'admin');
 
-// Nilai awal form
 $tipe         = "Hilang";
 $nama_barang  = "";
 $id_kategori  = 0;
@@ -21,22 +14,37 @@ $status       = "Aktif";
 $nama_pelapor = (!$is_admin && isset($_SESSION['nama'])) ? $_SESSION['nama'] : '';
 $nim          = (!$is_admin && isset($_SESSION['nim'])) ? $_SESSION['nim'] : '';
 $kontak       = "";
+$error        = "";
 
-// Jika mahasiswa sudah pernah tercatat di tabel pelapor, isi nomor HP-nya otomatis
-if (!$is_admin && $nim !== '') {
-    $nim_aman = mysqli_real_escape_string($koneksi, $nim);
-    $res_p    = mysqli_query($koneksi, "SELECT nama, kontak FROM pelapor WHERE nim = '$nim_aman' LIMIT 1");
-    if ($row_p = mysqli_fetch_assoc($res_p)) {
-        $nama_pelapor = $row_p['nama'];
-        $kontak       = $row_p['kontak'];
+$id_user_login = (int) $_SESSION['id_user'];
+$stmt_akun     = mysqli_prepare($koneksi, "SELECT nama, nim, no_hp FROM users WHERE id_user = ? LIMIT 1");
+mysqli_stmt_bind_param($stmt_akun, "i", $id_user_login);
+mysqli_stmt_execute($stmt_akun);
+$row_akun = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_akun));
+mysqli_stmt_close($stmt_akun);
+
+if ($row_akun) {
+    $nama_pelapor = $row_akun['nama'] ?? $nama_pelapor;
+    $nim          = ($row_akun['nim'] ?? '') !== '' ? $row_akun['nim'] : $nim;
+    $kontak       = ($row_akun['no_hp'] ?? '') !== '' ? $row_akun['no_hp'] : '';
+}
+
+if ($kontak === '' && $nim !== '') {
+    $stmt_p = mysqli_prepare($koneksi, "SELECT nama, kontak FROM pelapor WHERE nim = ? LIMIT 1");
+    mysqli_stmt_bind_param($stmt_p, "s", $nim);
+    mysqli_stmt_execute($stmt_p);
+    $row_p = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_p));
+    mysqli_stmt_close($stmt_p);
+
+    if ($row_p) {
+        if ($nama_pelapor === '') {
+            $nama_pelapor = $row_p['nama'];
+        }
+        $kontak = ($row_p['kontak'] !== '-') ? $row_p['kontak'] : '';
     }
 }
 
-$pesan_error = "";
-
-// Proses penyimpanan saat tombol "Simpan Laporan" diklik
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // 1. Ambil input dari form
     $tipe         = isset($_POST['tipe']) ? trim($_POST['tipe']) : '';
     $nama_barang  = isset($_POST['nama_barang']) ? trim($_POST['nama_barang']) : '';
     $id_kategori  = isset($_POST['id_kategori']) ? (int) $_POST['id_kategori'] : 0;
@@ -50,11 +58,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $daftar_status = ['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup'];
 
-    // 2. Validasi server-side: pastikan seluruh kolom wajib terisi dan kontak valid
+    $kat_valid = false;
+    if ($id_kategori > 0) {
+        $stmt_kat = mysqli_prepare($koneksi, "SELECT id_kategori FROM kategori_barang WHERE id_kategori = ? LIMIT 1");
+        mysqli_stmt_bind_param($stmt_kat, "i", $id_kategori);
+        mysqli_stmt_execute($stmt_kat);
+        $kat_valid = mysqli_num_rows(mysqli_stmt_get_result($stmt_kat)) > 0;
+        mysqli_stmt_close($stmt_kat);
+    }
+
     if (
         ($tipe !== 'Hilang' && $tipe !== 'Ditemukan') ||
         $nama_barang === '' ||
-        $id_kategori <= 0 ||
+        !$kat_valid ||
         $tanggal === '' ||
         $lokasi === '' ||
         $ciri === '' ||
@@ -62,46 +78,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nim === '' ||
         $kontak === ''
     ) {
-        $pesan_error = "Semua kolom bertanda bintang (*) termasuk identitas & kontak pelapor wajib diisi!";
+        $error = "Semua kolom bertanda bintang (*) termasuk identitas & kontak pelapor wajib diisi!";
+    } elseif (!validasi_tanggal($tanggal)) {
+        $error = "Format tanggal kejadian tidak valid!";
     } elseif (!validasi_kontak($kontak)) {
-        $pesan_error = "Nomor HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka (contoh: 081277665544).";
+        $error = "Nomor HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka (contoh: 081277665544).";
     } elseif (!in_array($status, $daftar_status, true)) {
-        $pesan_error = "Pilihan status laporan tidak valid.";
+        $error = "Pilihan status laporan tidak valid.";
     } else {
-        // Amankan seluruh teks sebelum masuk ke query SQL
-        $nama_pel_aman = mysqli_real_escape_string($koneksi, $nama_pelapor);
-        $nim_aman      = mysqli_real_escape_string($koneksi, $nim);
-        $kontak_aman   = mysqli_real_escape_string($koneksi, $kontak);
+        // validasi data ganda sesuai tipe, nama barang, tanggal, dan lokasi
+        $stmt_dup = mysqli_prepare(
+            $koneksi,
+            "SELECT id_laporan FROM laporan_barang WHERE tipe = ? AND nama_barang = ? AND tanggal = ? AND lokasi = ? LIMIT 1"
+        );
+        mysqli_stmt_bind_param($stmt_dup, "ssss", $tipe, $nama_barang, $tanggal, $lokasi);
+        mysqli_stmt_execute($stmt_dup);
+        $ada_duplikat = mysqli_num_rows(mysqli_stmt_get_result($stmt_dup)) > 0;
+        mysqli_stmt_close($stmt_dup);
 
-        // 3. Cek apakah NIM pelapor sudah ada di tabel pelapor
-        $cek_pelapor = mysqli_query($koneksi, "SELECT id_pelapor FROM pelapor WHERE nim = '$nim_aman' LIMIT 1");
-        $pel_lama    = mysqli_fetch_assoc($cek_pelapor);
+        if ($ada_duplikat) {
+            $error = "Laporan serupa untuk barang, tanggal, dan lokasi tersebut sudah terdaftar!";
+        }
+    }
+
+    $foto_baru = '';
+
+    if ($error === '') {
+        if (!proses_upload_berkas('foto', 'foto', ['jpg', 'jpeg', 'png', 'webp'], 2 * 1024 * 1024, $foto_baru, $error)) {
+            $foto_baru = '';
+        }
+    }
+
+    if ($error === '') {
+        $stmt_cek_pel = mysqli_prepare($koneksi, "SELECT id_pelapor FROM pelapor WHERE nim = ? LIMIT 1");
+        mysqli_stmt_bind_param($stmt_cek_pel, "s", $nim);
+        mysqli_stmt_execute($stmt_cek_pel);
+        $pel_lama = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cek_pel));
+        mysqli_stmt_close($stmt_cek_pel);
 
         if ($pel_lama) {
             $id_pelapor = (int) $pel_lama['id_pelapor'];
-            mysqli_query($koneksi, "UPDATE pelapor SET nama = '$nama_pel_aman', kontak = '$kontak_aman' WHERE id_pelapor = $id_pelapor");
+            $stmt_upd_pel = mysqli_prepare($koneksi, "UPDATE pelapor SET nama = ?, kontak = ? WHERE id_pelapor = ?");
+            mysqli_stmt_bind_param($stmt_upd_pel, "ssi", $nama_pelapor, $kontak, $id_pelapor);
+            mysqli_stmt_execute($stmt_upd_pel);
+            mysqli_stmt_close($stmt_upd_pel);
         } else {
-            mysqli_query($koneksi, "INSERT INTO pelapor (nama, nim, kontak) VALUES ('$nama_pel_aman', '$nim_aman', '$kontak_aman')");
+            $stmt_ins_pel = mysqli_prepare($koneksi, "INSERT INTO pelapor (nama, nim, kontak) VALUES (?, ?, ?)");
+            mysqli_stmt_bind_param($stmt_ins_pel, "sss", $nama_pelapor, $nim, $kontak);
+            mysqli_stmt_execute($stmt_ins_pel);
             $id_pelapor = (int) mysqli_insert_id($koneksi);
+            mysqli_stmt_close($stmt_ins_pel);
         }
 
-        // 4. Simpan data laporan baru ke tabel laporan_barang
-        $tipe_aman        = mysqli_real_escape_string($koneksi, $tipe);
-        $nama_barang_aman = mysqli_real_escape_string($koneksi, $nama_barang);
-        $tanggal_aman     = mysqli_real_escape_string($koneksi, $tanggal);
-        $lokasi_aman      = mysqli_real_escape_string($koneksi, $lokasi);
-        $ciri_aman        = mysqli_real_escape_string($koneksi, $ciri);
-        $status_aman      = mysqli_real_escape_string($koneksi, $status);
+        $foto_db     = ($foto_baru !== '') ? $foto_baru : null;
+        $sql_simpan  = "INSERT INTO laporan_barang (id_kategori, id_pelapor, tipe, nama_barang, tanggal, lokasi, ciri, status, foto)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt_simpan = mysqli_prepare($koneksi, $sql_simpan);
+        mysqli_stmt_bind_param($stmt_simpan, "iisssssss", $id_kategori, $id_pelapor, $tipe, $nama_barang, $tanggal, $lokasi, $ciri, $status, $foto_db);
+        $berhasil = mysqli_stmt_execute($stmt_simpan);
+        $id_baru  = (int) mysqli_insert_id($koneksi);
+        mysqli_stmt_close($stmt_simpan);
 
-        $sql_simpan = "INSERT INTO laporan_barang (id_kategori, id_pelapor, tipe, nama_barang, tanggal, lokasi, ciri, status)
-                       VALUES ($id_kategori, $id_pelapor, '$tipe_aman', '$nama_barang_aman', '$tanggal_aman', '$lokasi_aman', '$ciri_aman', '$status_aman')";
-
-        if (mysqli_query($koneksi, $sql_simpan)) {
+        if ($berhasil) {
+            catat_notifikasi($koneksi, $_SESSION['id_user'], 'tambah', "Anda menambahkan laporan $tipe: $nama_barang", "detail_laporan.php?id=" . $id_baru);
             $_SESSION['sukses'] = "Laporan barang '$nama_barang' berhasil disimpan!";
             header("Location: laporan.php");
             exit;
         } else {
-            $pesan_error = "Gagal menyimpan laporan ke database.";
+            hapus_file_upload($foto_baru);
+            $error = "Gagal menyimpan laporan ke database.";
         }
     }
 }
@@ -112,32 +157,47 @@ $judul_halaman = "Tambah Laporan";
 require_once 'includes/header.php';
 ?>
 
-<section class="wadah-form-tengah">
-    <div class="header-halaman">
-        <div>
-            <h2>Tambah Laporan Barang Baru</h2>
-            <p class="subjudul">Isi data barang hilang atau barang temuan dengan lengkap dan jelas.</p>
-        </div>
-        <a href="laporan.php" class="btn btn-sekunder btn-kecil">&larr; Kembali</a>
+<section class="<?php echo $kelas_banner; ?>">
+    <div>
+        <h2>Tambah Laporan Barang Baru</h2>
+        <p class="subjudul">Isi rincian barang hilang atau barang temuan dengan lengkap dan jelas.</p>
     </div>
+    <a href="laporan.php" class="btn btn-banner-putih btn-kecil btn-pil">&larr; Kembali ke Katalog</a>
+</section>
 
-    <?php if ($pesan_error !== ''): ?>
-        <div class="alert alert-gagal">
-            <div><strong>Validasi Gagal:</strong> <?php echo aman($pesan_error); ?></div>
-        </div>
-    <?php endif; ?>
+<?php if ($error !== ''): ?>
+    <div class="alert alert-gagal">
+        <div><strong>Validasi Gagal:</strong> <?php echo aman($error); ?></div>
+        <button type="button" class="alert-tutup" onclick="tutupAlert(this)">&times;</button>
+    </div>
+<?php endif; ?>
 
-    <div class="kartu">
-        <div class="kartu-body">
-            <form method="POST" action="tambah_laporan.php" onsubmit="return validasiForm(this)">
+<section class="kartu mb-0">
+    <div class="kartu-body">
+        <form method="POST" action="tambah_laporan.php" enctype="multipart/form-data" onsubmit="return validasiForm(this)" class="grid-form-2">
+            <div>
                 <div class="form-seksi">1. Informasi Barang</div>
 
-                <div class="form-grup">
-                    <label for="tipe" class="form-label">Tipe Laporan <span class="wajib">*</span></label>
-                    <select id="tipe" name="tipe" class="form-select" required>
-                        <option value="Hilang" <?php echo $tipe === 'Hilang' ? 'selected' : ''; ?>>Barang Hilang (Saya kehilangan barang)</option>
-                        <option value="Ditemukan" <?php echo $tipe === 'Ditemukan' ? 'selected' : ''; ?>>Barang Ditemukan (Saya menemukan barang)</option>
-                    </select>
+                <div class="form-baris-2">
+                    <div class="form-grup">
+                        <label for="tipe" class="form-label">Tipe Laporan <span class="wajib">*</span></label>
+                        <select id="tipe" name="tipe" class="form-select" required>
+                            <option value="Hilang" <?php echo $tipe === 'Hilang' ? 'selected' : ''; ?>>Barang Hilang (Saya kehilangan barang)</option>
+                            <option value="Ditemukan" <?php echo $tipe === 'Ditemukan' ? 'selected' : ''; ?>>Barang Ditemukan (Saya menemukan barang)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-grup">
+                        <label for="id_kategori" class="form-label">Kategori Barang <span class="wajib">*</span></label>
+                        <select id="id_kategori" name="id_kategori" class="form-select" required>
+                            <option value="">-- Pilih Kategori Barang --</option>
+                            <?php while ($kat = mysqli_fetch_assoc($res_kategori)): ?>
+                                <option value="<?php echo (int) $kat['id_kategori']; ?>" <?php echo $id_kategori === (int) $kat['id_kategori'] ? 'selected' : ''; ?>>
+                                    <?php echo aman($kat['nama_kategori']); ?>
+                                </option>
+                            <?php endwhile; ?>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="form-grup">
@@ -153,43 +213,33 @@ require_once 'includes/header.php';
                     >
                 </div>
 
-                <div class="form-grup">
-                    <label for="id_kategori" class="form-label">Kategori Barang <span class="wajib">*</span></label>
-                    <select id="id_kategori" name="id_kategori" class="form-select" required>
-                        <option value="">-- Pilih Kategori Barang --</option>
-                        <?php while ($kat = mysqli_fetch_assoc($res_kategori)): ?>
-                            <option value="<?php echo (int) $kat['id_kategori']; ?>" <?php echo $id_kategori === (int) $kat['id_kategori'] ? 'selected' : ''; ?>>
-                                <?php echo aman($kat['nama_kategori']); ?>
-                            </option>
-                        <?php endwhile; ?>
-                    </select>
-                </div>
+                <div class="form-baris-2">
+                    <div class="form-grup">
+                        <label for="tanggal" class="form-label">Tanggal Kejadian <span class="wajib">*</span></label>
+                        <input type="date" id="tanggal" name="tanggal" class="form-input" value="<?php echo aman($tanggal); ?>" required>
+                    </div>
 
-                <div class="form-grup">
-                    <label for="tanggal" class="form-label">Tanggal Kejadian <span class="wajib">*</span></label>
-                    <input type="date" id="tanggal" name="tanggal" class="form-input" value="<?php echo aman($tanggal); ?>" required>
-                </div>
-
-                <div class="form-grup">
-                    <label for="lokasi" class="form-label">Lokasi di Kampus <span class="wajib">*</span></label>
-                    <input
-                        type="text"
-                        id="lokasi"
-                        name="lokasi"
-                        list="pilihan_lokasi"
-                        class="form-input"
-                        placeholder="Contoh: Gedung Utama, Kantin Kampus, Parkiran Motor, Perpustakaan, Lab Komputer"
-                        value="<?php echo aman($lokasi); ?>"
-                        required
-                    >
-                    <datalist id="pilihan_lokasi">
-                        <option value="Gedung Utama">
-                        <option value="Kantin Kampus">
-                        <option value="Perpustakaan">
-                        <option value="Parkiran Motor">
-                        <option value="Lab Komputer">
-                        <option value="Gedung Techno">
-                    </datalist>
+                    <div class="form-grup">
+                        <label for="lokasi" class="form-label">Lokasi di Kampus <span class="wajib">*</span></label>
+                        <input
+                            type="text"
+                            id="lokasi"
+                            name="lokasi"
+                            list="pilihan_lokasi"
+                            class="form-input"
+                            placeholder="Gedung Utama, Kantin Kampus, dll."
+                            value="<?php echo aman($lokasi); ?>"
+                            required
+                        >
+                        <datalist id="pilihan_lokasi">
+                            <option value="Gedung Utama">
+                            <option value="Kantin Kampus">
+                            <option value="Perpustakaan">
+                            <option value="Parkiran Motor">
+                            <option value="Lab Komputer">
+                            <option value="Gedung Techno">
+                        </datalist>
+                    </div>
                 </div>
 
                 <div class="form-grup">
@@ -197,16 +247,38 @@ require_once 'includes/header.php';
                     <textarea
                         id="ciri"
                         name="ciri"
-                        rows="3"
+                        rows="4"
                         class="form-textarea"
                         placeholder="Jelaskan warna, merek, stiker, atau posisi detail barang..."
                         required
                     ><?php echo aman($ciri); ?></textarea>
                 </div>
 
+                <div class="form-seksi mt-3">3. Foto Barang</div>
+
+                <div class="kotak-upload-foto">
+                    <div class="form-grup mb-0">
+                        <label for="foto" class="form-label">Unggah Foto Barang</label>
+                        <input
+                            type="file"
+                            id="foto"
+                            name="foto"
+                            class="form-input"
+                            accept=".jpg,.jpeg,.png,.webp"
+                            onchange="pratinjauFoto(this, 'kotakPratinjauFoto')"
+                        >
+                        <div class="teks-kecil teks-redup mt-2">Opsional. Format JPG, JPEG, PNG, atau WebP (maks. 2 MB).</div>
+                        <div id="kotakPratinjauFoto" class="kotak-pratinjau" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <div class="form-seksi"><?php echo $is_admin ? '2. Data Pelapor &amp; Status' : '2. Data Pelapor'; ?></div>
+
                 <?php if ($is_admin): ?>
                     <div class="form-grup">
-                        <label for="status" class="form-label">Status Laporan <span class="wajib">*</span></label>
+                        <label for="status" class="form-label">Status Penyelesaian <span class="wajib">*</span></label>
                         <select id="status" name="status" class="form-select">
                             <?php foreach (['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup'] as $st): ?>
                                 <option value="<?php echo aman($st); ?>" <?php echo $status === $st ? 'selected' : ''; ?>>
@@ -216,8 +288,6 @@ require_once 'includes/header.php';
                         </select>
                     </div>
                 <?php endif; ?>
-
-                <div class="form-seksi mt-3">2. Data Pelapor &amp; Kontak</div>
 
                 <div class="form-grup">
                     <label for="nama_pelapor" class="form-label">Nama Pelapor <span class="wajib">*</span></label>
@@ -254,8 +324,8 @@ require_once 'includes/header.php';
                     <button type="submit" class="btn btn-utama">Simpan Laporan</button>
                     <a href="laporan.php" class="btn btn-sekunder">Batal</a>
                 </div>
-            </form>
-        </div>
+            </div>
+        </form>
     </div>
 </section>
 

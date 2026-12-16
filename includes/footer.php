@@ -1,22 +1,42 @@
-<?php
-// ============================================================================
-// FILE: includes/footer.php
-// Fungsi: Bagian bawah halaman (Footer HTML5 dan pemanggilan script.js)
-// ============================================================================
-?>
 </main>
 
 <footer class="footer-bawah">
     <div class="container footer-isi">
         <div>
-            <strong>FindIt Kampus (PRO-13)</strong> — Aplikasi Temuan Barang Hilang di Lingkungan Kampus
+            <strong>FindIt — Politeknik Negeri Batam</strong>
         </div>
         <div>
-            Prodi D3 Teknik Informatika · Politeknik Negeri Batam
+            FindIt Politeknik Negeri Batam &middot; Dibuat oleh Yusuf Fauzi &amp; Fitra Luqmanul Safa
         </div>
     </div>
 </footer>
 
-<script src="assets/js/script.js"></script>
+<div id="modalKonfirmasi" class="modal-overlay" onclick="if (event.target === this) tutupModalKonfirmasi()">
+    <div class="modal-kotak">
+        <div class="modal-ikon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+        </div>
+        <h3>Konfirmasi Tindakan</h3>
+        <p id="modalPesanKonfirmasi">Yakin ingin menghapus data ini?</p>
+        <div class="modal-aksi">
+            <button type="button" class="btn btn-sekunder" onclick="tutupModalKonfirmasi()">Batal</button>
+            <button type="button" id="modalTombolYa" class="btn btn-merah-solid" onclick="lanjutkanKonfirmasi()">Ya, Hapus</button>
+        </div>
+    </div>
+</div>
+
+<div id="modalLightbox" class="lightbox-overlay" onclick="if (event.target === this) tutupLightbox()">
+    <div class="lightbox-konten">
+        <button type="button" class="lightbox-tutup" onclick="tutupLightbox()" title="Tutup">&times;</button>
+        <img id="lightboxGambar" src="" alt="Pratinjau Foto">
+        <div id="lightboxKeterangan" class="lightbox-caption"></div>
+    </div>
+</div>
+
+<script src="assets/js/script.js?v=19"></script>
 </body>
 </html>

@@ -1,59 +1,44 @@
 <?php
-// ============================================================================
-// FILE: rekap.php
-// Fungsi: Halaman Rekapitulasi Pelaporan Sederhana (PRO-13).
-//         Menampilkan 3 tabel ringkasan SQL (COUNT dan GROUP BY) sesuai
-//         filter periode tanggal dan lokasi kampus.
-// ============================================================================
-
 require_once 'koneksi.php';
-cek_login();
+wajib_admin();
 
-// 1. Ambil input filter dari URL ($_GET)
 $dari_tanggal   = isset($_GET['dari_tanggal']) ? trim($_GET['dari_tanggal']) : '';
 $sampai_tanggal = isset($_GET['sampai_tanggal']) ? trim($_GET['sampai_tanggal']) : '';
 $lokasi         = isset($_GET['lokasi']) ? trim($_GET['lokasi']) : '';
 
-// Ambil daftar lokasi unik untuk dropdown filter
+if ($dari_tanggal !== '' && !validasi_tanggal($dari_tanggal)) {
+    $dari_tanggal = '';
+}
+if ($sampai_tanggal !== '' && !validasi_tanggal($sampai_tanggal)) {
+    $sampai_tanggal = '';
+}
+
 $res_lokasi = mysqli_query($koneksi, "SELECT DISTINCT lokasi FROM laporan_barang ORDER BY lokasi ASC");
 
-// 2. Susun syarat WHERE untuk memfilter ketiga tabel secara bersamaan
-$where_sql = " WHERE 1=1";
-
-if ($dari_tanggal !== '') {
-    $dari_aman  = mysqli_real_escape_string($koneksi, $dari_tanggal);
-    $where_sql .= " AND laporan_barang.tanggal >= '$dari_aman'";
-}
-if ($sampai_tanggal !== '') {
-    $sampai_aman = mysqli_real_escape_string($koneksi, $sampai_tanggal);
-    $where_sql  .= " AND laporan_barang.tanggal <= '$sampai_aman'";
-}
-if ($lokasi !== '') {
-    $lokasi_aman = mysqli_real_escape_string($koneksi, $lokasi);
-    $where_sql  .= " AND laporan_barang.lokasi = '$lokasi_aman'";
-}
-
-// ============================================================================
-// TABEL 1: Query SQL COUNT & GROUP BY Berdasarkan TIPE (Hilang vs Ditemukan)
-// ============================================================================
 $rekap_tipe = [
     'Hilang'    => 0,
     'Ditemukan' => 0,
 ];
 
 $sql_tipe = "SELECT laporan_barang.tipe, COUNT(*) AS jumlah
-             FROM laporan_barang" . $where_sql . "
+             FROM laporan_barang
+             WHERE (? = '' OR laporan_barang.tanggal >= ?)
+               AND (? = '' OR laporan_barang.tanggal <= ?)
+               AND (? = '' OR laporan_barang.lokasi = ?)
              GROUP BY laporan_barang.tipe";
-$res_tipe = mysqli_query($koneksi, $sql_tipe);
+$stmt_tipe = mysqli_prepare($koneksi, $sql_tipe);
+mysqli_stmt_bind_param($stmt_tipe, "ssssss", $dari_tanggal, $dari_tanggal, $sampai_tanggal, $sampai_tanggal, $lokasi, $lokasi);
+mysqli_stmt_execute($stmt_tipe);
+$res_tipe = mysqli_stmt_get_result($stmt_tipe);
 while ($row = mysqli_fetch_assoc($res_tipe)) {
-    $rekap_tipe[$row['tipe']] = (int) $row['jumlah'];
+    if (isset($rekap_tipe[$row['tipe']])) {
+        $rekap_tipe[$row['tipe']] = (int) $row['jumlah'];
+    }
 }
+mysqli_stmt_close($stmt_tipe);
 
 $total_tipe = $rekap_tipe['Hilang'] + $rekap_tipe['Ditemukan'];
 
-// ============================================================================
-// TABEL 2: Query SQL COUNT & GROUP BY Berdasarkan STATUS PENYELESAIAN
-// ============================================================================
 $rekap_status = [
     'Aktif'           => 0,
     'Cocok/Ditemukan' => 0,
@@ -62,43 +47,62 @@ $rekap_status = [
 ];
 
 $sql_status = "SELECT laporan_barang.status, COUNT(*) AS jumlah
-               FROM laporan_barang" . $where_sql . "
+               FROM laporan_barang
+               WHERE (? = '' OR laporan_barang.tanggal >= ?)
+                 AND (? = '' OR laporan_barang.tanggal <= ?)
+                 AND (? = '' OR laporan_barang.lokasi = ?)
                GROUP BY laporan_barang.status";
-$res_status = mysqli_query($koneksi, $sql_status);
+$stmt_status = mysqli_prepare($koneksi, $sql_status);
+mysqli_stmt_bind_param($stmt_status, "ssssss", $dari_tanggal, $dari_tanggal, $sampai_tanggal, $sampai_tanggal, $lokasi, $lokasi);
+mysqli_stmt_execute($stmt_status);
+$res_status = mysqli_stmt_get_result($stmt_status);
 while ($row = mysqli_fetch_assoc($res_status)) {
     if (isset($rekap_status[$row['status']])) {
         $rekap_status[$row['status']] = (int) $row['jumlah'];
     }
 }
+mysqli_stmt_close($stmt_status);
 
 $total_status = array_sum($rekap_status);
 
-// ============================================================================
-// TABEL 3: Query Daftar Laporan Terfilter Sesuai Periode & Lokasi
-// ============================================================================
 $sql_rincian = "SELECT laporan_barang.*, kategori_barang.nama_kategori, pelapor.nama AS nama_pelapor
                 FROM laporan_barang
                 JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
-                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor"
-                . $where_sql .
-               " ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC";
-$res_rincian   = mysqli_query($koneksi, $sql_rincian);
+                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+                WHERE (? = '' OR laporan_barang.tanggal >= ?)
+                  AND (? = '' OR laporan_barang.tanggal <= ?)
+                  AND (? = '' OR laporan_barang.lokasi = ?)
+                ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC";
+$stmt_rincian = mysqli_prepare($koneksi, $sql_rincian);
+mysqli_stmt_bind_param($stmt_rincian, "ssssss", $dari_tanggal, $dari_tanggal, $sampai_tanggal, $sampai_tanggal, $lokasi, $lokasi);
+mysqli_stmt_execute($stmt_rincian);
+$res_rincian   = mysqli_stmt_get_result($stmt_rincian);
 $total_rincian = mysqli_num_rows($res_rincian);
+
+$is_admin      = ($_SESSION['role'] === 'admin');
+$query_ekspor  = http_build_query(array_filter([
+    'dari_tanggal'   => $dari_tanggal,
+    'sampai_tanggal' => $sampai_tanggal,
+    'lokasi'         => $lokasi,
+], function ($v) {
+    return $v !== '';
+}));
+$suffix_ekspor = $query_ekspor !== '' ? '?' . $query_ekspor : '';
 
 $judul_halaman = "Rekap Pelaporan";
 require_once 'includes/header.php';
 ?>
 
-<div class="header-halaman">
+<section class="<?php echo $kelas_banner; ?>">
     <div>
         <h2>Rekapitulasi Pelaporan Barang Hilang &amp; Temuan</h2>
         <p class="subjudul">
-            Ringkasan jumlah laporan berdasarkan tipe, status penyelesaian, serta daftar laporan sesuai filter periode dan lokasi.
+            Ringkasan jumlah laporan dan daftar data terfilter sesuai periode tanggal serta lokasi kampus.
         </p>
     </div>
-</div>
+    <a href="laporan.php" class="btn btn-banner-putih btn-kecil btn-pil">Buka Katalog Laporan &rarr;</a>
+</section>
 
-<!-- Form Filter Periode Tanggal & Lokasi -->
 <section class="kartu">
     <div class="kartu-body">
         <form method="GET" action="rekap.php" class="baris-filter-rekap">
@@ -134,34 +138,33 @@ require_once 'includes/header.php';
     </div>
 </section>
 
-<!-- Baris Tabel 1 & Tabel 2 -->
 <div class="grid-2">
     <section class="kartu mb-0">
         <div class="kartu-header">
             <h3 class="kartu-judul">Tabel 1 — Rekap Hilang vs Ditemukan</h3>
         </div>
         <div class="tabel-responsif">
-            <table class="tabel-data tabel-bergaris">
+            <table class="tabel-data tabel-bergaris tabel-rekap">
                 <thead>
                     <tr>
                         <th>Tipe Laporan</th>
-                        <th class="teks-kanan" style="width: 150px;">Jumlah Laporan</th>
+                        <th>Jumlah</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
-                        <td><?php echo badge_tipe('Hilang'); ?> &nbsp;Barang Hilang</td>
-                        <td class="teks-kanan teks-tebal"><?php echo (int) $rekap_tipe['Hilang']; ?></td>
+                        <td><?php echo badge_tipe('Hilang'); ?></td>
+                        <td class="teks-tebal angka-tabular"><?php echo (int) $rekap_tipe['Hilang']; ?></td>
                     </tr>
                     <tr>
-                        <td><?php echo badge_tipe('Ditemukan'); ?> &nbsp;Barang Ditemukan</td>
-                        <td class="teks-kanan teks-tebal"><?php echo (int) $rekap_tipe['Ditemukan']; ?></td>
+                        <td><?php echo badge_tipe('Ditemukan'); ?></td>
+                        <td class="teks-tebal angka-tabular"><?php echo (int) $rekap_tipe['Ditemukan']; ?></td>
                     </tr>
                 </tbody>
                 <tfoot>
                     <tr>
-                        <th>Total Keseluruhan</th>
-                        <th class="teks-kanan"><?php echo (int) $total_tipe; ?></th>
+                        <td>Total</td>
+                        <td class="angka-tabular"><?php echo (int) $total_tipe; ?></td>
                     </tr>
                 </tfoot>
             </table>
@@ -173,25 +176,25 @@ require_once 'includes/header.php';
             <h3 class="kartu-judul">Tabel 2 — Rekap Status Penyelesaian</h3>
         </div>
         <div class="tabel-responsif">
-            <table class="tabel-data tabel-bergaris">
+            <table class="tabel-data tabel-bergaris tabel-rekap">
                 <thead>
                     <tr>
                         <th>Status Laporan</th>
-                        <th class="teks-kanan" style="width: 150px;">Jumlah Laporan</th>
+                        <th>Jumlah</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($rekap_status as $nama_status => $jml): ?>
                         <tr>
                             <td><?php echo badge_status($nama_status); ?></td>
-                            <td class="teks-kanan teks-tebal"><?php echo (int) $jml; ?></td>
+                            <td class="teks-tebal angka-tabular"><?php echo (int) $jml; ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
                 <tfoot>
                     <tr>
-                        <th>Total</th>
-                        <th class="teks-kanan"><?php echo (int) $total_status; ?></th>
+                        <td>Total</td>
+                        <td class="angka-tabular"><?php echo (int) $total_status; ?></td>
                     </tr>
                 </tfoot>
             </table>
@@ -199,14 +202,21 @@ require_once 'includes/header.php';
     </section>
 </div>
 
-<!-- TABEL 3: Daftar Laporan Terfilter -->
-<section class="kartu">
+<section class="kartu mb-0">
     <div class="kartu-header">
-        <h3 class="kartu-judul">Tabel 3 — Daftar Laporan Terfilter</h3>
-        <span class="badge badge-aktif"><?php echo (int) $total_rincian; ?> Data</span>
+        <div class="grup-tombol">
+            <h3 class="kartu-judul">Tabel 3 — Daftar Laporan Terfilter</h3>
+            <span class="badge badge-aktif"><?php echo (int) $total_rincian; ?> Data</span>
+        </div>
+        <?php if ($is_admin): ?>
+            <div class="grup-tombol tanpa-cetak">
+                <a href="export_excel.php<?php echo aman($suffix_ekspor); ?>" class="btn btn-hijau btn-kecil btn-pil">Export Excel</a>
+                <a href="export_pdf.php<?php echo aman($suffix_ekspor); ?>" target="_blank" rel="noopener" class="btn btn-merah-solid btn-kecil btn-pil">Export PDF</a>
+            </div>
+        <?php endif; ?>
     </div>
     <div class="tabel-responsif">
-        <table class="tabel-data">
+        <table class="tabel-data tabel-rincian-rekap">
             <thead>
                 <tr>
                     <th>No</th>
@@ -222,7 +232,17 @@ require_once 'includes/header.php';
             <tbody>
                 <?php if ($total_rincian === 0): ?>
                     <tr>
-                        <td colspan="8" class="teks-tengah teks-redup teks-tebal">Data tidak ditemukan</td>
+                        <td colspan="8">
+                            <div class="kotak-kosong">
+                                <div class="ikon-kosong">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="11" cy="11" r="8"></circle>
+                                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                                    </svg>
+                                </div>
+                                <h3>Data tidak ditemukan</h3>
+                            </div>
+                        </td>
                     </tr>
                 <?php else: ?>
                     <?php
@@ -230,8 +250,8 @@ require_once 'includes/header.php';
                     while ($row = mysqli_fetch_assoc($res_rincian)):
                     ?>
                         <tr>
-                            <td><?php echo $no++; ?></td>
-                            <td class="tanpa-putus teks-kecil"><?php echo aman(format_tanggal_indo($row['tanggal'])); ?></td>
+                            <td class="teks-redup"><?php echo $no++; ?></td>
+                            <td class="tanpa-putus teks-kecil teks-redup"><?php echo aman(format_tanggal_indo($row['tanggal'])); ?></td>
                             <td><?php echo badge_tipe($row['tipe']); ?></td>
                             <td class="teks-tebal">
                                 <a href="detail_laporan.php?id=<?php echo (int) $row['id_laporan']; ?>">
@@ -248,12 +268,15 @@ require_once 'includes/header.php';
             </tbody>
             <tfoot>
                 <tr>
-                    <th colspan="7">Total Laporan Terfilter</th>
-                    <th><?php echo (int) $total_rincian; ?> Data</th>
+                    <td colspan="7">Total Laporan Terfilter</td>
+                    <td class="teks-kanan angka-tabular"><?php echo (int) $total_rincian; ?> Data</td>
                 </tr>
             </tfoot>
         </table>
     </div>
 </section>
 
-<?php require_once 'includes/footer.php'; ?>
+<?php
+mysqli_stmt_close($stmt_rincian);
+require_once 'includes/footer.php';
+?>

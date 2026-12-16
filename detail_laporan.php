@@ -1,10 +1,4 @@
 <?php
-// ============================================================================
-// FILE: detail_laporan.php
-// Fungsi: Menampilkan detail lengkap laporan barang, tombol WhatsApp pelapor,
-//         dan form cepat ubah status laporan khusus untuk Petugas/Admin.
-// ============================================================================
-
 require_once 'koneksi.php';
 cek_login();
 
@@ -25,9 +19,6 @@ if ($id_laporan <= 0) {
     exit;
 }
 
-// ============================================================================
-// A. PROSES CEPAT UBAH STATUS LAPORAN (Khusus Petugas / Admin)
-// ============================================================================
 $daftar_status = ['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ubah_status_cepat'])) {
@@ -38,9 +29,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ubah_status_cepat']))
         if (!in_array($status_baru, $daftar_status, true)) {
             $_SESSION['gagal'] = "Pilihan status tidak valid.";
         } else {
-            $status_aman = mysqli_real_escape_string($koneksi, $status_baru);
-            $ubah = mysqli_query($koneksi, "UPDATE laporan_barang SET status = '$status_aman' WHERE id_laporan = $id_laporan");
+            $stmt_nama = mysqli_prepare($koneksi, "SELECT nama_barang FROM laporan_barang WHERE id_laporan = ? LIMIT 1");
+            mysqli_stmt_bind_param($stmt_nama, "i", $id_laporan);
+            mysqli_stmt_execute($stmt_nama);
+            $row_nama = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_nama));
+            mysqli_stmt_close($stmt_nama);
+
+            $stmt_upd = mysqli_prepare($koneksi, "UPDATE laporan_barang SET status = ? WHERE id_laporan = ?");
+            mysqli_stmt_bind_param($stmt_upd, "si", $status_baru, $id_laporan);
+            $ubah = mysqli_stmt_execute($stmt_upd);
+            mysqli_stmt_close($stmt_upd);
+
             if ($ubah) {
+                $judul_item = $row_nama ? $row_nama['nama_barang'] : ('#' . $id_laporan);
+                catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda mengubah status $judul_item menjadi $status_baru", "detail_laporan.php?id=" . $id_laporan);
                 $_SESSION['sukses'] = "Status laporan berhasil diperbarui menjadi '$status_baru'.";
             } else {
                 $_SESSION['gagal'] = "Gagal memperbarui status laporan.";
@@ -52,18 +54,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ubah_status_cepat']))
     exit;
 }
 
-// ============================================================================
-// B. AMBIL DETAIL LAPORAN DARI DATABASE (JOIN KATEGORI & PELAPOR)
-// ============================================================================
 $sql_detail = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                       pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor, pelapor.kontak AS kontak_pelapor
                FROM laporan_barang
                JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
-               WHERE laporan_barang.id_laporan = $id_laporan
+               WHERE laporan_barang.id_laporan = ?
                LIMIT 1";
-$res_detail = mysqli_query($koneksi, $sql_detail);
-$data       = mysqli_fetch_assoc($res_detail);
+$stmt_detail = mysqli_prepare($koneksi, $sql_detail);
+mysqli_stmt_bind_param($stmt_detail, "i", $id_laporan);
+mysqli_stmt_execute($stmt_detail);
+$data = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_detail));
+mysqli_stmt_close($stmt_detail);
 
 if (!$data) {
     $_SESSION['gagal'] = "Data laporan tidak ditemukan.";
@@ -71,29 +73,73 @@ if (!$data) {
     exit;
 }
 
-// Siapkan link WhatsApp otomatis (08xxx diubah menjadi 628xxx)
+// cari saran kecocokan aktif dengan tipe berlawanan pada kategori yang sama
+$tipe_lawan  = ($data['tipe'] === 'Hilang') ? 'Ditemukan' : 'Hilang';
+$id_kat_item = (int) $data['id_kategori'];
+
+$sql_cocok = "SELECT laporan_barang.id_laporan, laporan_barang.nama_barang, laporan_barang.tipe,
+                     laporan_barang.tanggal, laporan_barang.lokasi, laporan_barang.ciri,
+                     kategori_barang.nama_kategori
+              FROM laporan_barang
+              JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
+              WHERE laporan_barang.id_kategori = ?
+                AND laporan_barang.tipe = ?
+                AND laporan_barang.status = 'Aktif'
+                AND laporan_barang.id_laporan <> ?
+              ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
+              LIMIT 3";
+$stmt_cocok = mysqli_prepare($koneksi, $sql_cocok);
+mysqli_stmt_bind_param($stmt_cocok, "isi", $id_kat_item, $tipe_lawan, $id_laporan);
+mysqli_stmt_execute($stmt_cocok);
+$res_cocok = mysqli_stmt_get_result($stmt_cocok);
+
+$daftar_cocok = [];
+while ($c = mysqli_fetch_assoc($res_cocok)) {
+    $daftar_cocok[] = $c;
+}
+mysqli_stmt_close($stmt_cocok);
+
+$posisi_status = array_search($data['status'], $daftar_status, true);
+if ($posisi_status === false) {
+    $posisi_status = 0;
+}
+
+$teks_salin = "[FindIt Kampus Polibatam] Laporan #" . $data['id_laporan'] . "\n" .
+              "Tipe: " . $data['tipe'] . " | Status: " . $data['status'] . "\n" .
+              "Barang: " . $data['nama_barang'] . " (" . $data['nama_kategori'] . ")\n" .
+              "Lokasi & Tanggal: " . $data['lokasi'] . ", " . format_tanggal_indo($data['tanggal']) . "\n" .
+              "Ciri-ciri: " . $data['ciri'] . "\n" .
+              "Pelapor: " . $data['nama_pelapor'] . " (" . $data['kontak_pelapor'] . ")";
+
 $nomor_wa = format_nomor_wa($data['kontak_pelapor']);
-$pesan_wa = "Halo " . $data['nama_pelapor'] . ", saya melihat laporan " . $data['tipe'] .
-            " '" . $data['nama_barang'] . "' di aplikasi FindIt Kampus Polibatam.";
+$pesan_wa = "Halo " . $data['nama_pelapor'] . ", saya melihat laporan barang " . $data['tipe'] .
+            " \"" . $data['nama_barang'] . "\" di FindIt Kampus Polibatam. Apakah barang ini masih dalam proses?";
 $link_wa  = $nomor_wa !== '' ? "https://wa.me/" . $nomor_wa . "?text=" . urlencode($pesan_wa) : "";
 
 $boleh_kelola = $is_admin || ($nim_user !== '' && $data['nim_pelapor'] === $nim_user);
+$jalur_foto   = tampilkan_foto_barang($data['foto'] ?? '');
+$info_kat     = katalog_kategori_info($data['nama_kategori']);
 
 $judul_halaman = "Detail Laporan #" . $data['id_laporan'];
 require_once 'includes/header.php';
 ?>
 
-<div class="header-halaman">
+<section class="<?php echo $kelas_banner; ?>">
     <div>
         <h2>Detail Laporan Barang #<?php echo (int) $data['id_laporan']; ?></h2>
-        <p class="subjudul">Informasi lengkap barang dan kontak pelapor terdaftar.</p>
+        <p class="subjudul">Progres status kasus, rincian atribut barang, kontak WhatsApp, dan pencocokan pintar.</p>
     </div>
-    <a href="laporan.php" class="btn btn-sekunder btn-kecil">&larr; Kembali ke Daftar</a>
-</div>
+    <a href="laporan.php" class="btn btn-banner-putih btn-kecil btn-pil">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        Kembali ke Katalog
+    </a>
+</section>
 
 <div class="grid-detail">
-    <!-- Kolom Kiri: Detail Barang -->
-    <section class="kartu">
+    <section class="kartu mb-0">
         <div class="kartu-header">
             <h3 class="kartu-judul"><?php echo aman($data['nama_barang']); ?></h3>
             <div class="grup-tombol">
@@ -101,12 +147,50 @@ require_once 'includes/header.php';
                 <?php echo badge_status($data['status']); ?>
             </div>
         </div>
+
+        <div class="stepper-status">
+            <?php foreach ($daftar_status as $idx => $nama_tahap): ?>
+                <?php
+                $kelas_tahap = "";
+                if ($idx < $posisi_status) {
+                    $kelas_tahap = "selesai";
+                } elseif ($idx === $posisi_status) {
+                    $kelas_tahap = "aktif";
+                }
+                ?>
+                <div class="stepper-langkah <?php echo $kelas_tahap; ?>">
+                    <span class="stepper-nomor">
+                        <?php echo ($idx < $posisi_status) ? "&#10003;" : ($idx + 1); ?>
+                    </span>
+                    <span><?php echo aman($nama_tahap); ?></span>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
         <div class="kartu-body">
+            <div class="detail-foto-kotak <?php echo !empty($jalur_foto) ? 'punya-foto' : $info_kat['kelas']; ?>">
+                <?php if (!empty($jalur_foto)): ?>
+                    <img
+                        src="<?php echo aman($jalur_foto); ?>"
+                        alt="<?php echo aman($data['nama_barang']); ?>"
+                        class="detail-foto-gambar"
+                        onclick="bukaLightbox(this.src, this.alt)"
+                        title="Klik untuk memperbesar foto"
+                    >
+                    <button type="button" class="detail-foto-zoom" onclick="bukaLightbox(this.previousElementSibling.src, this.previousElementSibling.alt)">
+                        Perbesar Foto
+                    </button>
+                <?php else: ?>
+                    <div class="produk-ikon"><?php echo $info_kat['svg']; ?></div>
+                    <div class="teks-kecil teks-redup mt-2">Belum ada foto barang yang diunggah</div>
+                <?php endif; ?>
+            </div>
+
             <table class="tabel-data tabel-detail tabel-bergaris">
                 <tbody>
                     <tr>
                         <th>ID Laporan</th>
-                        <td>#<?php echo (int) $data['id_laporan']; ?></td>
+                        <td><strong>#<?php echo (int) $data['id_laporan']; ?></strong></td>
                     </tr>
                     <tr>
                         <th>Tipe Laporan</th>
@@ -135,49 +219,64 @@ require_once 'includes/header.php';
                 </tbody>
             </table>
 
-            <?php if ($boleh_kelola): ?>
-                <div class="grup-tombol mt-3">
+            <div class="grup-tombol mt-3">
+                <button
+                    type="button"
+                    class="btn btn-sekunder"
+                    data-info="<?php echo aman($teks_salin); ?>"
+                    onclick="salinInfoLaporan(this)"
+                >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    Salin Info Laporan
+                </button>
+
+                <?php if ($boleh_kelola): ?>
                     <a href="edit_laporan.php?id=<?php echo (int) $data['id_laporan']; ?>" class="btn btn-edit">Edit Laporan</a>
                     <a
                         href="laporan.php?aksi=hapus&id=<?php echo (int) $data['id_laporan']; ?>"
                         class="btn btn-bahaya"
-                        onclick="return konfirmasiHapus('Yakin ingin menghapus data ini?')"
+                        onclick="return konfirmasiHapus(this, 'Yakin ingin menghapus data ini?')"
                     >Hapus Laporan</a>
-                </div>
-            <?php endif; ?>
+                <?php endif; ?>
+            </div>
         </div>
     </section>
 
-    <!-- Kolom Kanan: Data Pelapor, WhatsApp & Panel Status Admin -->
     <div>
-        <section class="kartu">
+        <section class="kartu <?php echo $is_admin ? '' : 'mb-0'; ?>">
             <div class="kartu-header">
                 <h3 class="kartu-judul">Informasi Pelapor</h3>
             </div>
             <div class="kartu-body">
-                <div class="mb-2">
-                    <div class="teks-redup teks-kecil">Nama Lengkap</div>
+                <div class="info-kontak-blok">
+                    <div class="teks-redup teks-kecil mb-1">Nama Lengkap</div>
                     <div class="teks-tebal"><?php echo aman($data['nama_pelapor']); ?></div>
                 </div>
-                <div class="mb-2">
-                    <div class="teks-redup teks-kecil">NIM / Identitas</div>
-                    <div class="teks-tebal"><?php echo aman($data['nim_pelapor']); ?></div>
+                <div class="info-kontak-blok">
+                    <div class="teks-redup teks-kecil mb-1">NIM / Identitas</div>
+                    <div class="teks-tebal angka-tabular"><?php echo aman($data['nim_pelapor']); ?></div>
                 </div>
-                <div class="mb-3">
-                    <div class="teks-redup teks-kecil">Kontak (HP / WhatsApp)</div>
-                    <div class="teks-tebal"><?php echo aman($data['kontak_pelapor']); ?></div>
+                <div class="info-kontak-blok mb-3">
+                    <div class="teks-redup teks-kecil mb-1">Kontak (HP / WhatsApp)</div>
+                    <div class="teks-tebal angka-tabular"><?php echo aman($data['kontak_pelapor']); ?></div>
                 </div>
 
                 <?php if ($link_wa !== ''): ?>
                     <a href="<?php echo aman($link_wa); ?>" target="_blank" class="btn btn-hijau btn-penuh">
-                        Hubungi Pelapor via WhatsApp
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                        </svg>
+                        Hubungi via WhatsApp
                     </a>
                 <?php endif; ?>
             </div>
         </section>
 
         <?php if ($is_admin): ?>
-            <section class="kartu">
+            <section class="kartu mb-0">
                 <div class="kartu-header">
                     <h3 class="kartu-judul">Ubah Status Laporan (Petugas)</h3>
                 </div>
@@ -204,5 +303,47 @@ require_once 'includes/header.php';
         <?php endif; ?>
     </div>
 </div>
+
+<section class="kartu mb-0">
+    <div class="kartu-header">
+        <div>
+            <h3 class="kartu-judul">Kemungkinan Barang Cocok</h3>
+            <span class="teks-kecil teks-redup">
+                Menampilkan laporan <strong><?php echo aman($tipe_lawan); ?></strong> aktif pada kategori <strong><?php echo aman($data['nama_kategori']); ?></strong>
+            </span>
+        </div>
+        <span class="badge badge-aktif"><?php echo count($daftar_cocok); ?> Saran</span>
+    </div>
+    <div class="kartu-body">
+        <?php if (count($daftar_cocok) === 0): ?>
+            <p class="teks-redup teks-kecil mb-0">
+                Belum ada laporan <?php echo aman(strtolower($tipe_lawan)); ?> berstatus Aktif di kategori <?php echo aman($data['nama_kategori']); ?> saat ini.
+            </p>
+        <?php else: ?>
+            <div class="grid-3">
+                <?php foreach ($daftar_cocok as $cocok): ?>
+                    <a href="detail_laporan.php?id=<?php echo (int) $cocok['id_laporan']; ?>" class="kartu-cocok">
+                        <div>
+                            <div class="kartu-item-atas mb-2">
+                                <?php echo badge_tipe($cocok['tipe']); ?>
+                                <span class="badge badge-aktif">Aktif</span>
+                            </div>
+                            <div class="produk-judul"><?php echo aman($cocok['nama_barang']); ?></div>
+                            <div class="produk-meta">
+                                <div class="produk-meta-baris">
+                                    <span><?php echo aman($cocok['lokasi']); ?> &middot; <?php echo aman(format_tanggal_indo($cocok['tanggal'])); ?></span>
+                                </div>
+                            </div>
+                            <p class="produk-deskripsi mb-0"><?php echo aman($cocok['ciri']); ?></p>
+                        </div>
+                        <div class="produk-footer" style="padding: 10px 0 0 0; border-top: 1px solid var(--garis);">
+                            <span class="teks-kecil teks-tebal" style="color: var(--biru);">Lihat Detail &rarr;</span>
+                        </div>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
 
 <?php require_once 'includes/footer.php'; ?>
