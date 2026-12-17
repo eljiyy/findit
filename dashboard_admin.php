@@ -14,6 +14,12 @@ $total_ditemukan = (int) mysqli_fetch_assoc($q_ditemukan)['total'];
 $q_selesai     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status = 'Dikembalikan'");
 $total_selesai = (int) mysqli_fetch_assoc($q_selesai)['total'];
 
+$q_kategori     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM kategori_barang");
+$total_kategori = (int) mysqli_fetch_assoc($q_kategori)['total'];
+
+$q_pelapor     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM pelapor");
+$total_pelapor = (int) mysqli_fetch_assoc($q_pelapor)['total'];
+
 $sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                        pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
                 FROM laporan_barang
@@ -52,6 +58,38 @@ require_once 'includes/header.php';
             <a href="tambah_laporan.php" class="btn btn-amber">+ Tambah Laporan</a>
             <a href="export_excel.php" class="btn btn-hijau">Export Excel</a>
             <a href="export_pdf.php" target="_blank" rel="noopener" class="btn btn-merah-solid">Export PDF</a>
+        </div>
+    </div>
+
+    <div>
+        <div class="omni-cari-wrap omni-glow">
+            <form method="GET" action="laporan.php" class="omni-cari-pil">
+                <span class="omni-ikon">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                </span>
+                <input
+                    type="text"
+                    name="q"
+                    class="omni-input"
+                    placeholder="Cari barang, kategori, lokasi, status, atau nama pelapor..."
+                    autocomplete="off"
+                >
+                <button type="button" class="omni-clear" title="Bersihkan pencarian">&times;</button>
+                <button type="submit" class="btn btn-utama omni-submit">Cari</button>
+            </form>
+            <div class="omni-dropdown"></div>
+        </div>
+
+        <div class="baris-chip-cepat">
+            <span class="chip-label">Akses Cepat:</span>
+            <a href="laporan.php" class="chip-cepat">Semua</a>
+            <a href="laporan.php?tipe=Hilang" class="chip-cepat">Hilang</a>
+            <a href="laporan.php?tipe=Ditemukan" class="chip-cepat">Ditemukan</a>
+            <a href="laporan.php?status=Aktif" class="chip-cepat">Aktif</a>
+            <a href="laporan.php?status=Dikembalikan" class="chip-cepat">Dikembalikan</a>
         </div>
     </div>
 </section>
@@ -118,7 +156,7 @@ require_once 'includes/header.php';
     </div>
 </section>
 
-<section class="grid-3 mb-3">
+<section class="grid-4 mb-3">
     <a href="laporan.php" class="kartu-akses-admin">
         <div class="akses-ikon ikon-biru">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -129,8 +167,36 @@ require_once 'includes/header.php';
             </svg>
         </div>
         <div>
-            <div class="teks-tebal">Katalog Semua Barang</div>
-            <div class="teks-kecil teks-redup">Telusuri seluruh data laporan beserta filter</div>
+            <div class="teks-tebal">Kelola Semua Laporan</div>
+            <div class="teks-kecil teks-redup"><?php echo $total_semua; ?> data di katalog kampus</div>
+        </div>
+    </a>
+
+    <a href="kategori.php" class="kartu-akses-admin">
+        <div class="akses-ikon ikon-hijau">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                <line x1="7" y1="7" x2="7.01" y2="7"></line>
+            </svg>
+        </div>
+        <div>
+            <div class="teks-tebal">Master Kategori Barang</div>
+            <div class="teks-kecil teks-redup"><?php echo $total_kategori; ?> kategori terdaftar</div>
+        </div>
+    </a>
+
+    <a href="pelapor.php" class="kartu-akses-admin">
+        <div class="akses-ikon ikon-merah">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+        </div>
+        <div>
+            <div class="teks-tebal">Data Master Pelapor</div>
+            <div class="teks-kecil teks-redup"><?php echo $total_pelapor; ?> pelapor tercatat</div>
         </div>
     </a>
 
@@ -143,21 +209,8 @@ require_once 'includes/header.php';
             </svg>
         </div>
         <div>
-            <div class="teks-tebal">Rekap &amp; Analisis</div>
-            <div class="teks-kecil teks-redup">Ringkasan jumlah laporan &amp; ekspor resmi</div>
-        </div>
-    </a>
-
-    <a href="tambah_laporan.php" class="kartu-akses-admin">
-        <div class="akses-ikon ikon-hijau">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-        </div>
-        <div>
-            <div class="teks-tebal">Tambah Laporan Baru</div>
-            <div class="teks-kecil teks-redup">Catat temuan atau kehilangan barang baru</div>
+            <div class="teks-tebal">Rekap &amp; Ekspor</div>
+            <div class="teks-kecil teks-redup">Ringkasan data &amp; cetak resmi</div>
         </div>
     </a>
 </section>

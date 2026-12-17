@@ -283,10 +283,15 @@ body.halaman-dalam::before {
     text-decoration: none;
 }
 
-.nav-dropdown-item:hover {
+.nav-dropdown-item:hover,
+.nav-dropdown-item.aktif {
     background: var(--biru-muda);
     color: var(--biru);
     text-decoration: none;
+}
+
+.nav-dropdown-item.aktif {
+    font-weight: 700;
 }
 
 .navbar-akun {
@@ -749,8 +754,8 @@ body.halaman-dalam::before {
 
 .hero-kampus.hero-admin,
 .hero-banner.hero-admin {
-    min-height: 210px;
-    justify-content: center;
+    min-height: 340px;
+    justify-content: space-between;
 }
 
 .hero-atas,
@@ -2550,6 +2555,20 @@ body.halaman-dalam::before {
     .navbar-daftar {
         flex-direction: column;
         align-items: stretch;
+    }
+
+    .nav-dropdown-btn {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .nav-dropdown-isi {
+        position: static;
+        box-shadow: none;
+        border: none;
+        padding: 4px 0 4px 12px;
+        background: #F8FAFC;
+        margin-top: 4px;
     }
 
     .navbar-akun {

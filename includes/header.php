@@ -70,7 +70,7 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/style.css?v=19">
+    <link rel="stylesheet" href="assets/css/style.css?v=20">
 </head>
 <body class="<?php echo $is_auth_page ? 'halaman-auth' : 'halaman-dalam'; ?>">
 
@@ -103,13 +103,29 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
                 <ul class="navbar-daftar">
                     <?php if ($is_admin): ?>
                         <li>
-                            <a href="dashboard_admin.php" class="navbar-link <?php echo $halaman_aktif === 'dashboard_admin.php' ? 'aktif' : ''; ?>">Dashboard Admin</a>
+                            <a href="dashboard_admin.php" class="navbar-link <?php echo $halaman_aktif === 'dashboard_admin.php' ? 'aktif' : ''; ?>">Dashboard</a>
                         </li>
                         <li>
                             <a href="laporan.php" class="navbar-link <?php echo in_array($halaman_aktif, ['laporan.php', 'detail_laporan.php', 'edit_laporan.php']) ? 'aktif' : ''; ?>">Kelola Laporan</a>
                         </li>
                         <li>
                             <a href="tambah_laporan.php" class="navbar-link <?php echo $halaman_aktif === 'tambah_laporan.php' ? 'aktif' : ''; ?>">Tambah Laporan</a>
+                        </li>
+                        <li class="nav-dropdown">
+                            <button
+                                type="button"
+                                class="navbar-link nav-dropdown-btn <?php echo in_array($halaman_aktif, ['kategori.php', 'pelapor.php']) ? 'aktif' : ''; ?>"
+                                onclick="toggleDropdownMaster(event)"
+                            >
+                                Data Master
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                </svg>
+                            </button>
+                            <div class="nav-dropdown-isi" id="dropdownMaster">
+                                <a href="kategori.php" class="nav-dropdown-item <?php echo $halaman_aktif === 'kategori.php' ? 'aktif' : ''; ?>">Kategori Barang</a>
+                                <a href="pelapor.php" class="nav-dropdown-item <?php echo $halaman_aktif === 'pelapor.php' ? 'aktif' : ''; ?>">Data Pelapor</a>
+                            </div>
                         </li>
                         <li>
                             <a href="rekap.php" class="navbar-link <?php echo $halaman_aktif === 'rekap.php' ? 'aktif' : ''; ?>">Rekap</a>

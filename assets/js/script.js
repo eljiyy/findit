@@ -12,9 +12,28 @@ function toggleNotifikasi(event) {
     if (event) {
         event.stopPropagation();
     }
+    tutupDropdownMaster();
     const panel = document.getElementById("panelNotifikasi");
     if (panel) {
         panel.classList.toggle("terbuka");
+    }
+}
+
+function toggleDropdownMaster(event) {
+    if (event) {
+        event.stopPropagation();
+    }
+    tutupPanelNotifikasi();
+    const menu = document.getElementById("dropdownMaster");
+    if (menu) {
+        menu.classList.toggle("terbuka");
+    }
+}
+
+function tutupDropdownMaster() {
+    const menu = document.getElementById("dropdownMaster");
+    if (menu) {
+        menu.classList.remove("terbuka");
     }
 }
 
@@ -506,6 +525,11 @@ document.addEventListener("DOMContentLoaded", () => {
             panelNotif.classList.remove("terbuka");
         }
 
+        const dropdownMaster = document.getElementById("dropdownMaster");
+        if (dropdownMaster && !event.target.closest(".nav-dropdown")) {
+            dropdownMaster.classList.remove("terbuka");
+        }
+
         document.querySelectorAll(".omni-dropdown").forEach((dd) => {
             if (!event.target.closest(".omni-cari-wrap")) {
                 dd.classList.remove("terbuka");
@@ -517,6 +541,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.key === "Escape") {
             tutupModalKonfirmasi();
             tutupPanelNotifikasi();
+            tutupDropdownMaster();
             tutupLightbox();
             document.querySelectorAll(".omni-dropdown").forEach((dd) => {
                 dd.classList.remove("terbuka");
