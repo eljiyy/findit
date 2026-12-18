@@ -2,14 +2,66 @@
 require_once 'koneksi.php';
 wajib_admin();
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verifikasi_cepat'])) {
+    $id_laporan      = isset($_POST['id_laporan']) ? (int) $_POST['id_laporan'] : 0;
+    $verifikasi_baru = isset($_POST['status_verifikasi']) ? trim($_POST['status_verifikasi']) : '';
+    $catatan_admin   = isset($_POST['catatan_admin']) ? trim($_POST['catatan_admin']) : '';
+    $id_target_mhs   = isset($_POST['id_user_notif']) ? (int) $_POST['id_user_notif'] : 0;
+
+    if ($id_laporan <= 0 || !in_array($verifikasi_baru, ['Valid', 'Tidak Valid'], true)) {
+        $_SESSION['gagal'] = "Data verifikasi tidak valid.";
+    } else {
+        $stmt_cek = mysqli_prepare($koneksi, "SELECT nama_barang, status, status_verifikasi FROM laporan_barang WHERE id_laporan = ? LIMIT 1");
+        mysqli_stmt_bind_param($stmt_cek, "i", $id_laporan);
+        mysqli_stmt_execute($stmt_cek);
+        $lap = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cek));
+        mysqli_stmt_close($stmt_cek);
+
+        if (!$lap) {
+            $_SESSION['gagal'] = "Laporan tidak ditemukan.";
+        } else {
+            $catatan_db = ($catatan_admin !== '') ? $catatan_admin : null;
+            $stmt_upd   = mysqli_prepare($koneksi, "UPDATE laporan_barang SET status_verifikasi = ?, catatan_admin = ? WHERE id_laporan = ?");
+            mysqli_stmt_bind_param($stmt_upd, "ssi", $verifikasi_baru, $catatan_db, $id_laporan);
+            $ok = mysqli_stmt_execute($stmt_upd);
+            mysqli_stmt_close($stmt_upd);
+
+            if ($ok) {
+                catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda memverifikasi laporan '" . $lap['nama_barang'] . "' sebagai {$verifikasi_baru}.", "detail_laporan.php?id=" . $id_laporan);
+                $nama_tujuan = kirim_notif_hasil_admin(
+                    $koneksi,
+                    $id_laporan,
+                    $lap['nama_barang'],
+                    $verifikasi_baru,
+                    $lap['status_verifikasi'] ?? 'Menunggu',
+                    $lap['status'] ?? 'Aktif',
+                    $catatan_admin,
+                    $id_target_mhs,
+                    false
+                );
+                $tambahan = $nama_tujuan !== '' ? " dan notifikasi terkirim ke {$nama_tujuan}" : "";
+                $_SESSION['sukses'] = "Laporan '" . $lap['nama_barang'] . "' dinyatakan {$verifikasi_baru}{$tambahan}.";
+            } else {
+                $_SESSION['gagal'] = "Gagal menyimpan status verifikasi.";
+            }
+        }
+    }
+
+    header("Location: dashboard_admin.php");
+    exit;
+}
+
 $q_total     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang");
 $total_semua = (int) mysqli_fetch_assoc($q_total)['total'];
 
+$q_menunggu     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Menunggu'");
+$total_menunggu = (int) mysqli_fetch_assoc($q_menunggu)['total'];
+
+$q_valid     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Valid'");
+$total_valid = (int) mysqli_fetch_assoc($q_valid)['total'];
+
 $q_hilang     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE tipe = 'Hilang'");
 $total_hilang = (int) mysqli_fetch_assoc($q_hilang)['total'];
-
-$q_ditemukan     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE tipe = 'Ditemukan'");
-$total_ditemukan = (int) mysqli_fetch_assoc($q_ditemukan)['total'];
 
 $q_selesai     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status = 'Dikembalikan'");
 $total_selesai = (int) mysqli_fetch_assoc($q_selesai)['total'];
@@ -20,6 +72,16 @@ $total_kategori = (int) mysqli_fetch_assoc($q_kategori)['total'];
 $q_pelapor     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM pelapor");
 $total_pelapor = (int) mysqli_fetch_assoc($q_pelapor)['total'];
 
+$sql_antrean = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
+                       pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
+                FROM laporan_barang
+                JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
+                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+                WHERE laporan_barang.status_verifikasi = 'Menunggu'
+                ORDER BY laporan_barang.id_laporan DESC
+                LIMIT 10";
+$res_antrean = mysqli_query($koneksi, $sql_antrean);
+
 $sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                        pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
                 FROM laporan_barang
@@ -29,7 +91,8 @@ $sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                 LIMIT 8";
 $res_terbaru = mysqli_query($koneksi, $sql_terbaru);
 
-$kode_admin = isset($_SESSION['nim']) && trim($_SESSION['nim']) !== '' ? trim($_SESSION['nim']) : '-';
+$daftar_mahasiswa = daftar_mahasiswa_notif($koneksi);
+$kode_admin       = isset($_SESSION['nim']) && trim($_SESSION['nim']) !== '' ? trim($_SESSION['nim']) : '-';
 
 $judul_halaman = "Dashboard Admin";
 require_once 'includes/header.php';
@@ -95,18 +158,29 @@ require_once 'includes/header.php';
 </section>
 
 <section class="grid-4">
+    <div class="kartu-statistik atas-amber">
+        <div>
+            <div class="statistik-label">Menunggu Verifikasi</div>
+            <div class="statistik-angka amber"><?php echo $total_menunggu; ?></div>
+            <div class="teks-kecil teks-redup">Perlu dicek Admin</div>
+        </div>
+        <div class="statistik-ikon ikon-amber">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+        </div>
+    </div>
+
     <div class="kartu-statistik atas-biru">
         <div>
-            <div class="statistik-label">Total Laporan</div>
-            <div class="statistik-angka"><?php echo $total_semua; ?></div>
-            <div class="teks-kecil teks-redup">Seluruh laporan tercatat</div>
+            <div class="statistik-label">Terverifikasi Valid</div>
+            <div class="statistik-angka"><?php echo $total_valid; ?></div>
+            <div class="teks-kecil teks-redup">Tayang di Beranda mahasiswa</div>
         </div>
         <div class="statistik-ikon ikon-biru">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="16" y1="13" x2="8" y2="13"></line>
-                <line x1="16" y1="17" x2="8" y2="17"></line>
+                <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
         </div>
     </div>
@@ -114,7 +188,7 @@ require_once 'includes/header.php';
     <div class="kartu-statistik atas-merah">
         <div>
             <div class="statistik-label">Barang Hilang</div>
-            <div class="statistik-angka"><?php echo $total_hilang; ?></div>
+            <div class="statistik-angka merah"><?php echo $total_hilang; ?></div>
             <div class="teks-kecil teks-redup">Laporan kehilangan kampus</div>
         </div>
         <div class="statistik-ikon ikon-merah">
@@ -128,26 +202,11 @@ require_once 'includes/header.php';
 
     <div class="kartu-statistik atas-hijau">
         <div>
-            <div class="statistik-label">Barang Ditemukan</div>
-            <div class="statistik-angka"><?php echo $total_ditemukan; ?></div>
-            <div class="teks-kecil teks-redup">Laporan temuan di Pos</div>
-        </div>
-        <div class="statistik-ikon ikon-hijau">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                <line x1="12" y1="22.08" x2="12" y2="12"></line>
-            </svg>
-        </div>
-    </div>
-
-    <div class="kartu-statistik atas-amber">
-        <div>
-            <div class="statistik-label">Kasus Selesai (Dikembalikan)</div>
-            <div class="statistik-angka"><?php echo $total_selesai; ?></div>
+            <div class="statistik-label">Kasus Selesai</div>
+            <div class="statistik-angka hijau"><?php echo $total_selesai; ?></div>
             <div class="teks-kecil teks-redup">Sudah diserahkan ke pemilik</div>
         </div>
-        <div class="statistik-ikon ikon-amber">
+        <div class="statistik-ikon ikon-hijau">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                 <polyline points="22 4 12 14.01 9 11.01"></polyline>
@@ -215,11 +274,98 @@ require_once 'includes/header.php';
     </a>
 </section>
 
+<section id="antreanVerifikasi" class="kartu">
+    <div class="kartu-header">
+        <div>
+            <h3 class="kartu-judul">Antrean Konfirmasi &amp; Verifikasi Laporan Mahasiswa</h3>
+            <span class="teks-kecil teks-redup">Cek ulang laporan baru sebelum ditayangkan di halaman Beranda mahasiswa</span>
+        </div>
+        <span class="badge <?php echo $total_menunggu > 0 ? 'badge-menunggu' : 'badge-valid'; ?> angka-tabular">
+            <?php echo $total_menunggu; ?> Menunggu
+        </span>
+    </div>
+
+    <?php if (mysqli_num_rows($res_antrean) === 0): ?>
+        <div class="kartu-body">
+            <div class="kotak-verifikasi valid mb-0">
+                Semua laporan mahasiswa sudah diverifikasi Admin. Tidak ada antrean menunggu saat ini.
+            </div>
+        </div>
+    <?php else: ?>
+        <div class="tabel-responsif">
+            <table class="tabel-data">
+                <thead>
+                    <tr>
+                        <th>Barang &amp; Ciri</th>
+                        <th>Pelapor</th>
+                        <th>Kirim Notif &amp; Catatan Admin</th>
+                        <th class="teks-kanan">Keputusan Admin</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php while ($antre = mysqli_fetch_assoc($res_antrean)): ?>
+                        <?php
+                        $info_kat_a   = katalog_kategori_info($antre['nama_kategori']);
+                        $jalur_foto_a = tampilkan_foto_barang($antre['foto'] ?? '');
+                        $id_pel_akun  = cari_id_user_by_nim($koneksi, $antre['nim_pelapor']);
+                        $id_form      = (int) $antre['id_laporan'];
+                        ?>
+                        <tr>
+                            <td>
+                                <div class="tabel-item-wrap">
+                                    <?php if (!empty($jalur_foto_a)): ?>
+                                        <img src="<?php echo aman($jalur_foto_a); ?>" alt="<?php echo aman($antre['nama_barang']); ?>" class="tabel-thumb" loading="lazy">
+                                    <?php else: ?>
+                                        <span class="tabel-thumb-ikon <?php echo $info_kat_a['kelas']; ?>"><?php echo $info_kat_a['svg']; ?></span>
+                                    <?php endif; ?>
+                                    <div>
+                                        <div class="teks-tebal">
+                                            <a href="detail_laporan.php?id=<?php echo $id_form; ?>"><?php echo aman($antre['nama_barang']); ?></a>
+                                        </div>
+                                        <div class="teks-kecil teks-redup">
+                                            <?php echo aman($antre['tipe'] . ' · ' . $antre['nama_kategori'] . ' · ' . $antre['lokasi']); ?>
+                                        </div>
+                                        <div class="teks-kecil teks-redup"><?php echo aman(format_tanggal_indo($antre['tanggal'])); ?></div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="teks-kecil">
+                                <div class="teks-tebal"><?php echo aman($antre['nama_pelapor']); ?></div>
+                                <div class="teks-redup angka-tabular"><?php echo aman($antre['nim_pelapor']); ?></div>
+                            </td>
+                            <td>
+                                <form id="formVerif<?php echo $id_form; ?>" method="POST" action="dashboard_admin.php" class="form-verifikasi-mini">
+                                    <input type="hidden" name="verifikasi_cepat" value="1">
+                                    <input type="hidden" name="id_laporan" value="<?php echo $id_form; ?>">
+                                    <select name="id_user_notif" class="form-select form-select-mini" title="Mahasiswa penerima notifikasi">
+                                        <option value="0">-- Tanpa Notif --</option>
+                                        <?php foreach ($daftar_mahasiswa as $mhs): ?>
+                                            <option value="<?php echo (int) $mhs['id_user']; ?>" <?php echo $id_pel_akun === (int) $mhs['id_user'] ? 'selected' : ''; ?>>
+                                                <?php echo aman($mhs['nama'] . ' (' . $mhs['nim'] . ')'); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <input type="text" name="catatan_admin" class="form-input form-input-mini" maxlength="255" placeholder="Catatan opsional untuk mahasiswa...">
+                                </form>
+                            </td>
+                            <td class="teks-kanan tanpa-putus">
+                                <button type="submit" form="formVerif<?php echo $id_form; ?>" name="status_verifikasi" value="Valid" class="btn btn-hijau btn-kecil btn-pil">Valid</button>
+                                <button type="submit" form="formVerif<?php echo $id_form; ?>" name="status_verifikasi" value="Tidak Valid" class="btn btn-merah-solid btn-kecil btn-pil">Tidak Valid</button>
+                                <a href="detail_laporan.php?id=<?php echo $id_form; ?>" class="btn btn-sekunder btn-kecil btn-pil">Cek Detail</a>
+                            </td>
+                        </tr>
+                    <?php endwhile; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+
 <section class="kartu mb-0">
     <div class="kartu-header">
         <div>
-            <h3 class="kartu-judul">Tabel Verifikasi &amp; Laporan Terbaru</h3>
-            <span class="teks-kecil teks-redup">Menampilkan 8 laporan terbaru untuk pemeriksaan status dan tindak lanjut petugas</span>
+            <h3 class="kartu-judul">Laporan Terbaru &amp; Status Publikasi</h3>
+            <span class="teks-kecil teks-redup">Menampilkan 8 laporan terbaru untuk pemeriksaan verifikasi, status, dan tindak lanjut petugas</span>
         </div>
         <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Kelola Semua Laporan &rarr;</a>
     </div>
@@ -243,6 +389,7 @@ require_once 'includes/header.php';
                         <th>Tipe</th>
                         <th>Lokasi &amp; Tanggal</th>
                         <th>Pelapor</th>
+                        <th>Verifikasi</th>
                         <th>Status</th>
                         <th class="teks-kanan">Aksi Petugas</th>
                     </tr>
@@ -276,6 +423,7 @@ require_once 'includes/header.php';
                                 <div class="teks-tebal"><?php echo aman($baris['nama_pelapor']); ?></div>
                                 <div class="teks-redup"><?php echo aman($baris['nim_pelapor']); ?></div>
                             </td>
+                            <td><?php echo badge_verifikasi($baris['status_verifikasi'] ?? 'Valid'); ?></td>
                             <td><?php echo badge_status($baris['status']); ?></td>
                             <td class="teks-kanan tanpa-putus">
                                 <a href="detail_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-utama btn-kecil btn-pil">Detail / Ubah Status</a>

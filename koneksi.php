@@ -66,10 +66,10 @@ function normalisasi_nomor_hp($hp)
     return $angka;
 }
 
-// pastikan kolom profil tambahan tersedia & selaraskan 3 nama file sampel awal
+// pastikan kolom profil & verifikasi tersedia serta selaraskan 3 nama file sampel awal
 function sinkronkan_struktur_db($koneksi)
 {
-    if (!empty($_SESSION['_findit_schema_ok']) || !$koneksi) {
+    if (!empty($_SESSION['_findit_schema_v2']) || !$koneksi) {
         return;
     }
 
@@ -90,6 +90,21 @@ function sinkronkan_struktur_db($koneksi)
         if (count($kolom_users) > 0 && !in_array($nama_kol, $kolom_users, true)) {
             @mysqli_query($koneksi, $sql_alter);
         }
+    }
+
+    $kolom_laporan = [];
+    $res_lap_kol   = @mysqli_query($koneksi, "SHOW COLUMNS FROM laporan_barang");
+    if ($res_lap_kol) {
+        while ($k = mysqli_fetch_assoc($res_lap_kol)) {
+            $kolom_laporan[] = strtolower($k['Field']);
+        }
+    }
+
+    if (count($kolom_laporan) > 0 && !in_array('status_verifikasi', $kolom_laporan, true)) {
+        @mysqli_query($koneksi, "ALTER TABLE laporan_barang ADD COLUMN status_verifikasi VARCHAR(20) NOT NULL DEFAULT 'Valid'");
+    }
+    if (count($kolom_laporan) > 0 && !in_array('catatan_admin', $kolom_laporan, true)) {
+        @mysqli_query($koneksi, "ALTER TABLE laporan_barang ADD COLUMN catatan_admin VARCHAR(255) NULL");
     }
 
     @mysqli_query(
@@ -132,7 +147,7 @@ function sinkronkan_struktur_db($koneksi)
         }
     }
 
-    $_SESSION['_findit_schema_ok'] = 1;
+    $_SESSION['_findit_schema_v2'] = 1;
 }
 
 sinkronkan_struktur_db($koneksi);
@@ -242,6 +257,17 @@ function badge_tipe($tipe)
     return '<span class="badge badge-ditemukan">Ditemukan</span>';
 }
 
+function badge_verifikasi($status_verifikasi)
+{
+    $nilai = trim((string) ($status_verifikasi ?? 'Valid'));
+    if ($nilai === 'Menunggu') {
+        return '<span class="badge badge-menunggu">Menunggu Verifikasi</span>';
+    } elseif ($nilai === 'Tidak Valid') {
+        return '<span class="badge badge-tidak-valid">Tidak Valid</span>';
+    }
+    return '<span class="badge badge-valid">Terverifikasi Valid</span>';
+}
+
 // ubah awalan 08 menjadi 628 agar langsung terbuka di https://wa.me/
 function format_nomor_wa($kontak)
 {
@@ -271,6 +297,51 @@ function catat_notifikasi($koneksi, $id_user, $jenis, $pesan, $tautan = '')
         @mysqli_stmt_execute($stmt);
         mysqli_stmt_close($stmt);
     }
+}
+
+function cari_id_user_by_nim($koneksi, $nim)
+{
+    $nim_bersih = trim((string) ($nim ?? ''));
+    if ($nim_bersih === '' || !$koneksi) {
+        return 0;
+    }
+    $stmt = @mysqli_prepare($koneksi, "SELECT id_user FROM users WHERE nim = ? LIMIT 1");
+    if (!$stmt) {
+        return 0;
+    }
+    mysqli_stmt_bind_param($stmt, "s", $nim_bersih);
+    @mysqli_stmt_execute($stmt);
+    $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+    mysqli_stmt_close($stmt);
+    return $row ? (int) $row['id_user'] : 0;
+}
+
+function kirim_notifikasi_ke_admin($koneksi, $jenis, $pesan, $tautan = '')
+{
+    if (!$koneksi) {
+        return;
+    }
+    $res_adm = @mysqli_query($koneksi, "SELECT id_user FROM users WHERE role = 'admin'");
+    if ($res_adm) {
+        while ($adm = mysqli_fetch_assoc($res_adm)) {
+            catat_notifikasi($koneksi, (int) $adm['id_user'], $jenis, $pesan, $tautan);
+        }
+    }
+}
+
+function daftar_mahasiswa_notif($koneksi)
+{
+    $daftar = [];
+    if (!$koneksi) {
+        return $daftar;
+    }
+    $res = @mysqli_query($koneksi, "SELECT id_user, nama, nim FROM users WHERE role = 'mahasiswa' ORDER BY nama ASC");
+    if ($res) {
+        while ($row = mysqli_fetch_assoc($res)) {
+            $daftar[] = $row;
+        }
+    }
+    return $daftar;
 }
 
 // tentukan warna kartu thumbnail & ilustrasi SVG sesuai kategori barang
@@ -505,5 +576,82 @@ function hapus_file_upload($nama_file)
     if (is_file($jalur)) {
         @unlink($jalur);
     }
+}
+
+function kirim_notif_hasil_admin($koneksi, $id_laporan, $nama_barang, $verifikasi_baru, $verifikasi_lama, $status_baru, $catatan_admin, $id_target_mhs, $apakah_edit = false)
+{
+    $id_target_mhs = (int) $id_target_mhs;
+    if ($id_target_mhs <= 0 || !$koneksi) {
+        return '';
+    }
+
+    $stmt_cek = @mysqli_prepare($koneksi, "SELECT nama FROM users WHERE id_user = ? AND role = 'mahasiswa' LIMIT 1");
+    if (!$stmt_cek) {
+        return '';
+    }
+    mysqli_stmt_bind_param($stmt_cek, "i", $id_target_mhs);
+    @mysqli_stmt_execute($stmt_cek);
+    $row_mhs = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cek));
+    mysqli_stmt_close($stmt_cek);
+
+    if (!$row_mhs) {
+        return '';
+    }
+
+    if ($verifikasi_baru === 'Valid' && $verifikasi_baru !== $verifikasi_lama) {
+        $jenis = 'valid';
+        $pesan = "Laporan '{$nama_barang}' dinyatakan VALID oleh Admin dan kini tampil di Beranda.";
+    } elseif ($verifikasi_baru === 'Tidak Valid' && $verifikasi_baru !== $verifikasi_lama) {
+        $jenis = 'tidak_valid';
+        $pesan = "Laporan '{$nama_barang}' dinyatakan TIDAK VALID oleh Admin sehingga tidak ditampilkan di Beranda.";
+    } elseif ($verifikasi_baru === 'Menunggu' && $verifikasi_baru !== $verifikasi_lama) {
+        $jenis = 'status';
+        $pesan = "Status verifikasi laporan '{$nama_barang}' diubah Admin menjadi Menunggu Verifikasi.";
+    } else {
+        $jenis = $apakah_edit ? 'edit' : ($verifikasi_baru === 'Valid' ? 'valid' : ($verifikasi_baru === 'Tidak Valid' ? 'tidak_valid' : 'status'));
+        $pesan = "Admin memperbarui laporan '{$nama_barang}' (Status: {$status_baru} | Verifikasi: {$verifikasi_baru}).";
+    }
+
+    $catatan = trim((string) ($catatan_admin ?? ''));
+    if ($catatan !== '') {
+        $pesan .= " Catatan: " . $catatan;
+    }
+
+    if (function_exists('mb_strimwidth')) {
+        $pesan = mb_strimwidth($pesan, 0, 245, '...', 'UTF-8');
+    } elseif (strlen($pesan) > 245) {
+        $pesan = substr($pesan, 0, 242) . '...';
+    }
+
+    catat_notifikasi($koneksi, $id_target_mhs, $jenis, $pesan, "detail_laporan.php?id=" . (int) $id_laporan);
+    return $row_mhs['nama'];
+}
+
+function ambil_notif_verifikasi($koneksi, $id_user)
+{
+    $hasil   = [];
+    $id_user = (int) $id_user;
+    if ($id_user <= 0 || !$koneksi) {
+        return $hasil;
+    }
+
+    $stmt = @mysqli_prepare(
+        $koneksi,
+        "SELECT id_notifikasi, jenis, pesan, tautan, waktu
+         FROM notifikasi
+         WHERE id_user = ? AND sudah_dibaca = 0 AND jenis IN ('valid', 'tidak_valid', 'status', 'edit')
+         ORDER BY waktu DESC, id_notifikasi DESC
+         LIMIT 4"
+    );
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "i", $id_user);
+        @mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        while ($row = mysqli_fetch_assoc($res)) {
+            $hasil[] = $row;
+        }
+        mysqli_stmt_close($stmt);
+    }
+    return $hasil;
 }
 ?>

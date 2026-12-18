@@ -70,7 +70,7 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/style.css?v=20">
+    <link rel="stylesheet" href="assets/css/style.css?v=21">
 </head>
 <body class="<?php echo $is_auth_page ? 'halaman-auth' : 'halaman-dalam'; ?>">
 
@@ -185,9 +185,12 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
                                         } elseif ($jenis === 'hapus') {
                                             $kelas_ikon = 'notif-ikon-hapus';
                                             $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>';
-                                        } elseif ($jenis === 'status') {
+                                        } elseif ($jenis === 'status' || $jenis === 'valid') {
                                             $kelas_ikon = 'notif-ikon-status';
                                             $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+                                        } elseif ($jenis === 'tidak_valid') {
+                                            $kelas_ikon = 'notif-ikon-hapus';
+                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
                                         }
                                         ?>
                                         <a href="baca_notifikasi.php?id=<?php echo (int) $notif['id_notifikasi']; ?>" class="notif-item <?php echo ((int) $notif['sudah_dibaca'] === 0) ? 'belum-dibaca' : ''; ?>">

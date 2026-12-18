@@ -9,24 +9,29 @@ if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin') {
 
 $is_admin = false;
 $nim_user = isset($_SESSION['nim']) ? $_SESSION['nim'] : '';
+$id_user  = (int) $_SESSION['id_user'];
 
-$q_aktif     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status = 'Aktif'");
+// beranda mahasiswa hanya menghitung dan menampilkan laporan yang sudah terverifikasi Valid oleh Admin
+$q_aktif     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Valid' AND status = 'Aktif'");
 $total_aktif = mysqli_fetch_assoc($q_aktif)['total'];
 
-$q_hilang     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE tipe = 'Hilang'");
+$q_hilang     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Valid' AND tipe = 'Hilang'");
 $total_hilang = mysqli_fetch_assoc($q_hilang)['total'];
 
-$q_ditemukan     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE tipe = 'Ditemukan'");
+$q_ditemukan     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Valid' AND tipe = 'Ditemukan'");
 $total_ditemukan = mysqli_fetch_assoc($q_ditemukan)['total'];
 
-$q_selesai     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status = 'Dikembalikan'");
+$q_selesai     = mysqli_query($koneksi, "SELECT COUNT(*) AS total FROM laporan_barang WHERE status_verifikasi = 'Valid' AND status = 'Dikembalikan'");
 $total_selesai = mysqli_fetch_assoc($q_selesai)['total'];
+
+$notif_admin_mhs = ambil_notif_verifikasi($koneksi, $id_user);
 
 $sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                        pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
                 FROM laporan_barang
                 JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
                 JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+                WHERE laporan_barang.status_verifikasi = 'Valid'
                 ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
                 LIMIT 8";
 $res_terbaru = mysqli_query($koneksi, $sql_terbaru);
@@ -87,6 +92,48 @@ require_once 'includes/header.php';
         </div>
     </div>
 </section>
+
+<?php if (count($notif_admin_mhs) > 0): ?>
+    <section class="kartu panel-notif-verifikasi">
+        <div class="kartu-header">
+            <div>
+                <h3 class="kartu-judul">Pemberitahuan Verifikasi &amp; Pembaruan dari Admin</h3>
+                <span class="teks-kecil teks-redup">Hasil pengecekan laporan Anda atau pembaruan yang ditujukan kepada Anda</span>
+            </div>
+            <div class="grup-tombol">
+                <a href="laporan.php?milik=saya" class="btn btn-sekunder btn-kecil btn-pil">Buka Laporan Saya</a>
+                <a href="baca_notifikasi.php?semua=1" class="btn btn-utama btn-kecil btn-pil">Tandai Sudah Dibaca</a>
+            </div>
+        </div>
+        <div class="kartu-body daftar-notif-beranda">
+            <?php foreach ($notif_admin_mhs as $nm): ?>
+                <?php
+                $kelas_baris = 'info';
+                $label_notif = 'Diperbarui Admin';
+                if ($nm['jenis'] === 'valid') {
+                    $kelas_baris = 'valid';
+                    $label_notif = 'Laporan Valid';
+                } elseif ($nm['jenis'] === 'tidak_valid') {
+                    $kelas_baris = 'tidak-valid';
+                    $label_notif = 'Tidak Valid';
+                }
+                ?>
+                <div class="item-notif-verifikasi <?php echo $kelas_baris; ?>">
+                    <div class="item-notif-teks">
+                        <div class="grup-tombol mb-1">
+                            <span class="badge <?php echo $kelas_baris === 'valid' ? 'badge-valid' : ($kelas_baris === 'tidak-valid' ? 'badge-tidak-valid' : 'badge-aktif'); ?>">
+                                <?php echo $label_notif; ?>
+                            </span>
+                            <span class="teks-kecil teks-redup"><?php echo aman(waktu_relatif($nm['waktu'])); ?></span>
+                        </div>
+                        <div class="teks-tebal" style="font-size: 0.9rem;"><?php echo aman($nm['pesan']); ?></div>
+                    </div>
+                    <a href="baca_notifikasi.php?id=<?php echo (int) $nm['id_notifikasi']; ?>" class="btn btn-sekunder btn-kecil btn-pil">Lihat Detail &rarr;</a>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+<?php endif; ?>
 
 <section class="grid-4">
     <div class="kartu-statistik atas-amber">

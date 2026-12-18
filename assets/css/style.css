@@ -2053,6 +2053,115 @@ body.halaman-dalam::before {
     color: #475569;
 }
 
+.badge-menunggu {
+    background: #FEF3C7;
+    color: #B45309;
+}
+
+.badge-valid {
+    background: #ECFDF5;
+    color: #047857;
+}
+
+.badge-tidak-valid {
+    background: #FEE2E2;
+    color: #DC2626;
+}
+
+/* Banner pemberitahuan & kotak status verifikasi */
+.panel-notif-verifikasi {
+    border-color: #BFDBFE;
+    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.08);
+}
+
+.daftar-notif-beranda {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.item-notif-verifikasi {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 12px 15px;
+    border-radius: 12px;
+    border: 1px solid var(--garis);
+    background: #F8FAFC;
+}
+
+.item-notif-verifikasi.valid {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+}
+
+.item-notif-verifikasi.tidak-valid {
+    background: #FEF2F2;
+    border-color: #FECACA;
+}
+
+.item-notif-verifikasi.info {
+    background: #EFF6FF;
+    border-color: #BFDBFE;
+}
+
+.item-notif-teks {
+    flex: 1;
+    min-width: 240px;
+}
+
+.kotak-verifikasi {
+    padding: 12px 15px;
+    border-radius: 12px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    border: 1px solid var(--garis);
+}
+
+.kotak-verifikasi.menunggu {
+    background: #FFFBEB;
+    border-color: #FDE68A;
+    color: #92400E;
+}
+
+.kotak-verifikasi.tidak-valid {
+    background: #FEF2F2;
+    border-color: #FECACA;
+    color: #991B1B;
+}
+
+.kotak-verifikasi.valid {
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+    color: #065F46;
+}
+
+.kotak-info-verifikasi {
+    padding: 11px 14px;
+    border-radius: 11px;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    color: #1E3A8A;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.form-verifikasi-mini {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 210px;
+}
+
+.form-select-mini,
+.form-input-mini {
+    padding: 6px 10px;
+    font-size: 0.81rem;
+    border-radius: 8px;
+}
+
 /* Profil akun & blok kontak */
 .profil-header {
     display: flex;
@@ -2519,6 +2628,10 @@ body.halaman-dalam::before {
 
 .mt-0 {
     margin-top: 0;
+}
+
+.mt-1 {
+    margin-top: 6px;
 }
 
 .mt-2 {

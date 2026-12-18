@@ -19,33 +19,43 @@ if ($id_laporan <= 0) {
     exit;
 }
 
-$daftar_status = ['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup'];
+$daftar_status     = ['Aktif', 'Cocok/Ditemukan', 'Dikembalikan', 'Ditutup'];
+$daftar_verifikasi = ['Menunggu', 'Valid', 'Tidak Valid'];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ubah_status_cepat'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['verifikasi_admin']) || isset($_POST['ubah_status_cepat']))) {
     if (!$is_admin) {
-        $_SESSION['gagal'] = "Hanya Petugas/Admin yang dapat memperbarui status laporan.";
+        $_SESSION['gagal'] = "Hanya Admin yang dapat memverifikasi atau mengubah status laporan.";
     } else {
-        $status_baru = isset($_POST['status_baru']) ? trim($_POST['status_baru']) : '';
-        if (!in_array($status_baru, $daftar_status, true)) {
-            $_SESSION['gagal'] = "Pilihan status tidak valid.";
+        $status_baru     = isset($_POST['status_baru']) ? trim($_POST['status_baru']) : '';
+        $verifikasi_baru = isset($_POST['status_verifikasi']) ? trim($_POST['status_verifikasi']) : 'Valid';
+        $catatan_admin   = isset($_POST['catatan_admin']) ? trim($_POST['catatan_admin']) : '';
+        $id_target_mhs   = isset($_POST['id_user_notif']) ? (int) $_POST['id_user_notif'] : 0;
+
+        if (!in_array($status_baru, $daftar_status, true) || !in_array($verifikasi_baru, $daftar_verifikasi, true)) {
+            $_SESSION['gagal'] = "Pilihan status atau keputusan verifikasi tidak valid.";
         } else {
-            $stmt_nama = mysqli_prepare($koneksi, "SELECT nama_barang FROM laporan_barang WHERE id_laporan = ? LIMIT 1");
+            $stmt_nama = mysqli_prepare($koneksi, "SELECT nama_barang, status, status_verifikasi FROM laporan_barang WHERE id_laporan = ? LIMIT 1");
             mysqli_stmt_bind_param($stmt_nama, "i", $id_laporan);
             mysqli_stmt_execute($stmt_nama);
             $row_nama = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_nama));
             mysqli_stmt_close($stmt_nama);
 
-            $stmt_upd = mysqli_prepare($koneksi, "UPDATE laporan_barang SET status = ? WHERE id_laporan = ?");
-            mysqli_stmt_bind_param($stmt_upd, "si", $status_baru, $id_laporan);
+            $catatan_db = ($catatan_admin !== '') ? $catatan_admin : null;
+            $stmt_upd   = mysqli_prepare($koneksi, "UPDATE laporan_barang SET status = ?, status_verifikasi = ?, catatan_admin = ? WHERE id_laporan = ?");
+            mysqli_stmt_bind_param($stmt_upd, "sssi", $status_baru, $verifikasi_baru, $catatan_db, $id_laporan);
             $ubah = mysqli_stmt_execute($stmt_upd);
             mysqli_stmt_close($stmt_upd);
 
             if ($ubah) {
-                $judul_item = $row_nama ? $row_nama['nama_barang'] : ('#' . $id_laporan);
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda mengubah status $judul_item menjadi $status_baru", "detail_laporan.php?id=" . $id_laporan);
-                $_SESSION['sukses'] = "Status laporan berhasil diperbarui menjadi '$status_baru'.";
+                $judul_item      = $row_nama ? $row_nama['nama_barang'] : ('#' . $id_laporan);
+                $verifikasi_lama = $row_nama ? ($row_nama['status_verifikasi'] ?? 'Valid') : 'Menunggu';
+                catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda memverifikasi/mengubah $judul_item ($verifikasi_baru | $status_baru)", "detail_laporan.php?id=" . $id_laporan);
+
+                $nama_tujuan = kirim_notif_hasil_admin($koneksi, $id_laporan, $judul_item, $verifikasi_baru, $verifikasi_lama, $status_baru, $catatan_admin, $id_target_mhs, false);
+                $info_mhs    = $nama_tujuan !== '' ? " dan notifikasi terkirim ke {$nama_tujuan}" : "";
+                $_SESSION['sukses'] = "Verifikasi ({$verifikasi_baru}) dan status ({$status_baru}) berhasil disimpan{$info_mhs}.";
             } else {
-                $_SESSION['gagal'] = "Gagal memperbarui status laporan.";
+                $_SESSION['gagal'] = "Gagal memperbarui verifikasi dan status laporan.";
             }
         }
     }
@@ -73,6 +83,13 @@ if (!$data) {
     exit;
 }
 
+$verifikasi_item = $data['status_verifikasi'] ?? 'Valid';
+if (!$is_admin && $verifikasi_item !== 'Valid' && ($nim_user === '' || $data['nim_pelapor'] !== $nim_user)) {
+    $_SESSION['gagal'] = "Laporan ini sedang menunggu verifikasi Admin atau tidak ditampilkan di katalog publik.";
+    header("Location: laporan.php");
+    exit;
+}
+
 // cari saran kecocokan aktif dengan tipe berlawanan pada kategori yang sama
 $tipe_lawan  = ($data['tipe'] === 'Hilang') ? 'Ditemukan' : 'Hilang';
 $id_kat_item = (int) $data['id_kategori'];
@@ -85,6 +102,7 @@ $sql_cocok = "SELECT laporan_barang.id_laporan, laporan_barang.nama_barang, lapo
               WHERE laporan_barang.id_kategori = ?
                 AND laporan_barang.tipe = ?
                 AND laporan_barang.status = 'Aktif'
+                AND laporan_barang.status_verifikasi = 'Valid'
                 AND laporan_barang.id_laporan <> ?
               ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
               LIMIT 3";
@@ -116,9 +134,11 @@ $pesan_wa = "Halo " . $data['nama_pelapor'] . ", saya melihat laporan barang " .
             " \"" . $data['nama_barang'] . "\" di FindIt Kampus Polibatam. Apakah barang ini masih dalam proses?";
 $link_wa  = $nomor_wa !== '' ? "https://wa.me/" . $nomor_wa . "?text=" . urlencode($pesan_wa) : "";
 
-$boleh_kelola = $is_admin || ($nim_user !== '' && $data['nim_pelapor'] === $nim_user);
-$jalur_foto   = tampilkan_foto_barang($data['foto'] ?? '');
-$info_kat     = katalog_kategori_info($data['nama_kategori']);
+$boleh_kelola     = $is_admin || ($nim_user !== '' && $data['nim_pelapor'] === $nim_user);
+$jalur_foto       = tampilkan_foto_barang($data['foto'] ?? '');
+$info_kat         = katalog_kategori_info($data['nama_kategori']);
+$daftar_mahasiswa = $is_admin ? daftar_mahasiswa_notif($koneksi) : [];
+$id_pelapor_user  = $is_admin ? cari_id_user_by_nim($koneksi, $data['nim_pelapor']) : 0;
 
 $judul_halaman = "Detail Laporan #" . $data['id_laporan'];
 require_once 'includes/header.php';
@@ -143,6 +163,9 @@ require_once 'includes/header.php';
         <div class="kartu-header">
             <h3 class="kartu-judul"><?php echo aman($data['nama_barang']); ?></h3>
             <div class="grup-tombol">
+                <?php if ($boleh_kelola || $verifikasi_item !== 'Valid'): ?>
+                    <?php echo badge_verifikasi($verifikasi_item); ?>
+                <?php endif; ?>
                 <?php echo badge_tipe($data['tipe']); ?>
                 <?php echo badge_status($data['status']); ?>
             </div>
@@ -168,6 +191,23 @@ require_once 'includes/header.php';
         </div>
 
         <div class="kartu-body">
+            <?php if ($verifikasi_item === 'Menunggu'): ?>
+                <div class="kotak-verifikasi menunggu mb-3">
+                    <strong>Menunggu Verifikasi Admin:</strong> Laporan ini belum tampil di Beranda/katalog umum sebelum dikonfirmasi oleh Admin.
+                </div>
+            <?php elseif ($verifikasi_item === 'Tidak Valid'): ?>
+                <div class="kotak-verifikasi tidak-valid mb-3">
+                    <strong>Laporan Tidak Valid:</strong> Admin menandai laporan ini tidak valid sehingga tidak ditampilkan di Beranda.
+                    <?php if (!empty($data['catatan_admin'])): ?>
+                        <div class="mt-1">Catatan Admin: <strong><?php echo aman($data['catatan_admin']); ?></strong></div>
+                    <?php endif; ?>
+                </div>
+            <?php elseif (!empty($data['catatan_admin'])): ?>
+                <div class="kotak-verifikasi valid mb-3">
+                    <strong>Catatan Admin:</strong> <?php echo aman($data['catatan_admin']); ?>
+                </div>
+            <?php endif; ?>
+
             <div class="detail-foto-kotak <?php echo !empty($jalur_foto) ? 'punya-foto' : $info_kat['kelas']; ?>">
                 <?php if (!empty($jalur_foto)): ?>
                     <img
@@ -207,6 +247,10 @@ require_once 'includes/header.php';
                     <tr>
                         <th>Lokasi di Kampus</th>
                         <td><?php echo aman($data['lokasi']); ?></td>
+                    </tr>
+                    <tr>
+                        <th>Status Verifikasi</th>
+                        <td><?php echo badge_verifikasi($verifikasi_item); ?></td>
                     </tr>
                     <tr>
                         <th>Status Penyelesaian</th>
@@ -278,15 +322,24 @@ require_once 'includes/header.php';
         <?php if ($is_admin): ?>
             <section class="kartu mb-0">
                 <div class="kartu-header">
-                    <h3 class="kartu-judul">Ubah Status Laporan (Petugas)</h3>
+                    <h3 class="kartu-judul">Verifikasi &amp; Status Admin</h3>
                 </div>
                 <div class="kartu-body">
                     <form method="POST" action="detail_laporan.php?id=<?php echo (int) $data['id_laporan']; ?>">
                         <input type="hidden" name="id_laporan" value="<?php echo (int) $data['id_laporan']; ?>">
-                        <input type="hidden" name="ubah_status_cepat" value="1">
+                        <input type="hidden" name="verifikasi_admin" value="1">
 
                         <div class="form-grup">
-                            <label for="status_baru" class="form-label">Pilih Status Baru</label>
+                            <label for="status_verifikasi" class="form-label">Keputusan Verifikasi <span class="wajib">*</span></label>
+                            <select id="status_verifikasi" name="status_verifikasi" class="form-select">
+                                <option value="Valid" <?php echo $verifikasi_item === 'Valid' ? 'selected' : ''; ?>>Valid (Tampilkan di Beranda)</option>
+                                <option value="Menunggu" <?php echo $verifikasi_item === 'Menunggu' ? 'selected' : ''; ?>>Menunggu Verifikasi</option>
+                                <option value="Tidak Valid" <?php echo $verifikasi_item === 'Tidak Valid' ? 'selected' : ''; ?>>Tidak Valid (Tolak / Sembunyikan)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-grup">
+                            <label for="status_baru" class="form-label">Status Penyelesaian <span class="wajib">*</span></label>
                             <select id="status_baru" name="status_baru" class="form-select">
                                 <?php foreach ($daftar_status as $st): ?>
                                     <option value="<?php echo aman($st); ?>" <?php echo $data['status'] === $st ? 'selected' : ''; ?>>
@@ -296,7 +349,25 @@ require_once 'includes/header.php';
                             </select>
                         </div>
 
-                        <button type="submit" class="btn btn-utama btn-penuh">Simpan Status</button>
+                        <div class="form-grup">
+                            <label for="id_user_notif" class="form-label">Kirim Notifikasi ke Mahasiswa</label>
+                            <select id="id_user_notif" name="id_user_notif" class="form-select">
+                                <option value="0">-- Tidak Kirim Notifikasi --</option>
+                                <?php foreach ($daftar_mahasiswa as $mhs): ?>
+                                    <option value="<?php echo (int) $mhs['id_user']; ?>" <?php echo $id_pelapor_user === (int) $mhs['id_user'] ? 'selected' : ''; ?>>
+                                        <?php echo aman($mhs['nama'] . ' (' . $mhs['nim'] . ')'); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="teks-kecil teks-redup mt-2">Notifikasi hasil verifikasi (Valid / Tidak Valid) atau pembaruan langsung muncul di Mahasiswa yang dipilih.</div>
+                        </div>
+
+                        <div class="form-grup">
+                            <label for="catatan_admin" class="form-label">Catatan Admin (Opsional)</label>
+                            <textarea id="catatan_admin" name="catatan_admin" rows="2" class="form-textarea" maxlength="255" placeholder="Contoh: Barang cocok atau foto kurang jelas..."><?php echo aman($data['catatan_admin'] ?? ''); ?></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn-utama btn-penuh">Simpan Verifikasi &amp; Kirim Notifikasi</button>
                     </form>
                 </div>
             </section>
