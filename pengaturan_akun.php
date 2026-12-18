@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($nama === '' || $nim === '') {
             $error_profil = "Nama Lengkap dan {$label_identitas} wajib diisi!";
         } elseif ($no_hp !== '' && !validasi_kontak($no_hp)) {
-            $error_profil = "No. HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka.";
+            $error_profil = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
         } else {
             $stmt_dup = mysqli_prepare($koneksi, "SELECT id_user FROM users WHERE nim = ? AND id_user <> ? LIMIT 1");
             mysqli_stmt_bind_param($stmt_dup, "si", $nim, $id_user);
@@ -138,7 +138,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $_SESSION['nim']         = $nim;
                         $_SESSION['foto_profil'] = $foto_simpan ?? '';
 
-                        catat_notifikasi($koneksi, $id_user, 'akun', "Anda memperbarui profil akun ($nama).", "pengaturan_akun.php");
+                        catat_notifikasi(
+                            $koneksi,
+                            $id_user,
+                            'akun',
+                            "Anda memperbarui data profil akun menjadi '{$nama}' beserta informasi kontak utama Anda pada menu Pengaturan Akun.",
+                            "pengaturan_akun.php",
+                            "Profil Akun Diperbarui"
+                        );
                         $_SESSION['sukses'] = "Profil dan biodata akun Anda berhasil diperbarui!";
                         header("Location: pengaturan_akun.php");
                         exit;
@@ -179,7 +186,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 mysqli_stmt_close($stmt_simpan_pw);
 
                 if ($ok_pw) {
-                    catat_notifikasi($koneksi, $id_user, 'akun', "Anda mengubah kata sandi akun.", "pengaturan_akun.php");
+                    catat_notifikasi(
+                        $koneksi,
+                        $id_user,
+                        'akun',
+                        "Kata sandi akun Anda baru saja diubah melalui menu Pengaturan Akun. Jika Anda tidak merasa melakukan perubahan ini, segera atur ulang kata sandi.",
+                        "pengaturan_akun.php",
+                        "Kata Sandi Akun Diubah"
+                    );
                     $_SESSION['sukses'] = "Password akun berhasil diperbarui!";
                     header("Location: pengaturan_akun.php");
                     exit;

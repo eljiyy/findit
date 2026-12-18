@@ -2,8 +2,14 @@
 require_once 'koneksi.php';
 wajib_admin();
 
-if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
-    $id_hapus = (int) $_GET['id'];
+if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus') {
+    $_SESSION['gagal'] = "Tindakan hapus harus dilakukan melalui tombol hapus resmi.";
+    header("Location: pelapor.php");
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi']) && $_POST['aksi'] === 'hapus') {
+    $id_hapus = isset($_POST['id']) ? (int) $_POST['id'] : 0;
 
     if ($id_hapus <= 0) {
         $_SESSION['gagal'] = "ID pelapor tidak valid.";
@@ -33,7 +39,14 @@ if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
                 mysqli_stmt_close($stmt_hapus);
 
                 if ($hapus) {
-                    catat_notifikasi($koneksi, $_SESSION['id_user'], 'hapus', "Anda menghapus data pelapor: " . $data_pel['nama'], "pelapor.php");
+                    catat_notifikasi(
+                        $koneksi,
+                        $_SESSION['id_user'],
+                        'hapus',
+                        "Anda menghapus data pelapor '" . $data_pel['nama'] . "' dari Data Master karena tidak memiliki riwayat laporan aktif.",
+                        "pelapor.php",
+                        "Data Pelapor Dihapus — " . $data_pel['nama']
+                    );
                     $_SESSION['sukses'] = "Data pelapor '" . $data_pel['nama'] . "' berhasil dihapus.";
                 } else {
                     $_SESSION['gagal'] = "Gagal menghapus data pelapor.";
@@ -86,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($nama === '' || $nim === '' || $kontak === '') {
         $error = "Nama Lengkap, NIM / Identitas, dan No. HP / WhatsApp wajib diisi!";
     } elseif (!validasi_kontak($kontak)) {
-        $error = "No. HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka.";
+        $error = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
     } elseif ($mode_edit && $id_edit <= 0) {
         $error = "ID pelapor tidak valid.";
     } else {
@@ -106,7 +119,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mysqli_stmt_close($stmt_upd);
 
             if ($ok) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'edit', "Anda memperbarui data pelapor: $nama ($nim)", "pelapor.php");
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'edit',
+                    "Anda memperbarui biodata pelapor '{$nama}' ({$nim}) dengan kontak '{$kontak}' pada Data Master Pelapor.",
+                    "pelapor.php",
+                    "Data Pelapor Diperbarui — {$nama}"
+                );
                 $_SESSION['sukses'] = "Data pelapor '$nama' berhasil diperbarui!";
                 header("Location: pelapor.php");
                 exit;
@@ -120,7 +140,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mysqli_stmt_close($stmt_ins);
 
             if ($ok) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'tambah', "Anda menambahkan data pelapor: $nama ($nim)", "pelapor.php");
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'tambah',
+                    "Anda menambahkan data pelapor baru '{$nama}' ({$nim}) dengan kontak '{$kontak}' ke Data Master.",
+                    "pelapor.php",
+                    "Data Pelapor Ditambahkan — {$nama}"
+                );
                 $_SESSION['sukses'] = "Data pelapor '$nama' berhasil ditambahkan!";
                 header("Location: pelapor.php");
                 exit;
@@ -179,7 +206,7 @@ require_once 'includes/header.php';
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="pelapor.php<?php echo $mode_edit ? '?edit=' . (int) $id_edit : ''; ?>" onsubmit="return validasiForm(this)">
+            <form method="POST" action="pelapor.php<?php echo $mode_edit ? '?edit=' . (int) $id_edit : ''; ?>" novalidate onsubmit="return validasiForm(this)">
                 <input type="hidden" name="aksi" value="<?php echo $mode_edit ? 'edit' : 'tambah'; ?>">
                 <?php if ($mode_edit): ?>
                     <input type="hidden" name="id_pelapor" value="<?php echo (int) $id_edit; ?>">
@@ -312,11 +339,16 @@ require_once 'includes/header.php';
                                 </td>
                                 <td class="teks-kanan tanpa-putus">
                                     <a href="pelapor.php?edit=<?php echo (int) $pel['id_pelapor']; ?>" class="btn btn-edit btn-kecil btn-pil">Edit</a>
-                                    <a
-                                        href="pelapor.php?aksi=hapus&id=<?php echo (int) $pel['id_pelapor']; ?>"
-                                        class="btn btn-bahaya btn-kecil btn-pil"
-                                        onclick="return konfirmasiHapus(this, <?php echo aman(json_encode('Yakin ingin menghapus pelapor ' . $pel['nama'] . '?')); ?>)"
-                                    >Hapus</a>
+                                    <form
+                                        method="POST"
+                                        action="pelapor.php"
+                                        class="form-inline"
+                                        onsubmit="return konfirmasiHapusForm(this, <?php echo aman(json_encode('Yakin ingin menghapus pelapor ' . $pel['nama'] . '?')); ?>)"
+                                    >
+                                        <input type="hidden" name="aksi" value="hapus">
+                                        <input type="hidden" name="id" value="<?php echo (int) $pel['id_pelapor']; ?>">
+                                        <button type="submit" class="btn btn-bahaya btn-kecil btn-pil">Hapus</button>
+                                    </form>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

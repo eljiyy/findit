@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $kode_admin_input = isset($_POST['kode_admin']) ? trim($_POST['kode_admin']) : '';
 
         if ($kode_admin_input === '' || $password_input === '') {
-            $error = "Kode Admin dan Password wajib diisi!";
+            $error = "Kode Admin dan kata sandi wajib diisi!";
         } else {
             $stmt = mysqli_prepare($koneksi, "SELECT id_user, nama, nim, password, role, foto_profil FROM users WHERE nim = ? LIMIT 1");
             mysqli_stmt_bind_param($stmt, "s", $kode_admin_input);
@@ -31,29 +31,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
             mysqli_stmt_close($stmt);
 
-            if ($user && password_verify($password_input, $user['password'])) {
-                if ($user['role'] === 'mahasiswa') {
-                    $error = "Akun tersebut terdaftar sebagai Mahasiswa. Silakan pindah ke tab Mahasiswa.";
-                } else {
-                    $_SESSION['id_user']     = $user['id_user'];
-                    $_SESSION['nama']        = $user['nama'];
-                    $_SESSION['nim']         = $user['nim'];
-                    $_SESSION['role']        = 'admin';
-                    $_SESSION['foto_profil'] = $user['foto_profil'] ?? '';
+            if ($user && $user['role'] === 'admin' && password_verify($password_input, $user['password'])) {
+                session_regenerate_id(true);
+                $_SESSION['id_user']     = $user['id_user'];
+                $_SESSION['nama']        = $user['nama'];
+                $_SESSION['nim']         = $user['nim'];
+                $_SESSION['role']        = 'admin';
+                $_SESSION['foto_profil'] = $user['foto_profil'] ?? '';
 
-                    $_SESSION['sukses'] = "Selamat datang, Admin " . $user['nama'] . "!";
-                    header("Location: dashboard_admin.php");
-                    exit;
-                }
+                $_SESSION['sukses'] = "Selamat datang, Admin " . $user['nama'] . "!";
+                header("Location: dashboard_admin.php");
+                exit;
             } else {
-                $error = "Kode Admin atau Password Admin salah. Silakan periksa kembali.";
+                $error = "NIM/ID atau kata sandi salah.";
             }
         }
     } else {
         $nim_input = isset($_POST['nim']) ? trim($_POST['nim']) : '';
 
         if ($nim_input === '' || $password_input === '') {
-            $error = "NIM Mahasiswa dan Password wajib diisi!";
+            $error = "NIM Mahasiswa dan kata sandi wajib diisi!";
         } else {
             $stmt = mysqli_prepare($koneksi, "SELECT id_user, nama, nim, password, role, foto_profil FROM users WHERE nim = ? LIMIT 1");
             mysqli_stmt_bind_param($stmt, "s", $nim_input);
@@ -61,22 +58,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
             mysqli_stmt_close($stmt);
 
-            if ($user && password_verify($password_input, $user['password'])) {
-                if ($user['role'] === 'admin') {
-                    $error = "NIM/Kode tersebut terdaftar sebagai Admin. Silakan pindah ke tab Admin.";
-                } else {
-                    $_SESSION['id_user']     = $user['id_user'];
-                    $_SESSION['nama']        = $user['nama'];
-                    $_SESSION['nim']         = $user['nim'];
-                    $_SESSION['role']        = 'mahasiswa';
-                    $_SESSION['foto_profil'] = $user['foto_profil'] ?? '';
+            if ($user && $user['role'] === 'mahasiswa' && password_verify($password_input, $user['password'])) {
+                session_regenerate_id(true);
+                $_SESSION['id_user']     = $user['id_user'];
+                $_SESSION['nama']        = $user['nama'];
+                $_SESSION['nim']         = $user['nim'];
+                $_SESSION['role']        = 'mahasiswa';
+                $_SESSION['foto_profil'] = $user['foto_profil'] ?? '';
 
-                    $_SESSION['sukses'] = "Selamat datang, " . $user['nama'] . "!";
-                    header("Location: index.php");
-                    exit;
-                }
+                $_SESSION['sukses'] = "Selamat datang, " . $user['nama'] . "!";
+                header("Location: index.php");
+                exit;
             } else {
-                $error = "NIM atau Password salah. Silakan periksa kembali.";
+                $error = "NIM/ID atau kata sandi salah.";
             }
         }
     }
@@ -245,6 +239,6 @@ require_once 'includes/header.php';
 </section>
 
 </main>
-<script src="assets/js/script.js?v=20"></script>
+<script src="assets/js/script.js?v=24"></script>
 </body>
 </html>

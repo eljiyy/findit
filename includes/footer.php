@@ -31,12 +31,12 @@
 
 <div id="modalLightbox" class="lightbox-overlay" onclick="if (event.target === this) tutupLightbox()">
     <div class="lightbox-konten">
-        <button type="button" class="lightbox-tutup" onclick="tutupLightbox()" title="Tutup">&times;</button>
+        <button type="button" class="lightbox-tutup" onclick="tutupLightbox()" title="Tutup">Tutup &times;</button>
         <img id="lightboxGambar" src="" alt="Pratinjau Foto">
         <div id="lightboxKeterangan" class="lightbox-caption"></div>
     </div>
 </div>
 
-<script src="assets/js/script.js?v=20"></script>
+<script src="assets/js/script.js?v=24"></script>
 </body>
 </html>

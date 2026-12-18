@@ -13,10 +13,10 @@ if (!isset($_SESSION['id_user'])) {
     cek_login();
 }
 
-$id_user = (int) $_SESSION['id_user'];
+$id_user  = (int) $_SESSION['id_user'];
 $id_notif = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 $semua    = (isset($_GET['semua']) && $_GET['semua'] === '1');
-$tujuan   = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : 'index.php';
+$tujuan   = isset($_SERVER['HTTP_REFERER']) && trim($_SERVER['HTTP_REFERER']) !== '' ? $_SERVER['HTTP_REFERER'] : 'notifikasi.php';
 
 if ($semua) {
     $stmt = @mysqli_prepare($koneksi, "UPDATE notifikasi SET sudah_dibaca = 1 WHERE id_user = ?");
@@ -26,7 +26,7 @@ if ($semua) {
         mysqli_stmt_close($stmt);
     }
 } elseif ($id_notif > 0) {
-    // ambil tautan sambil memastikan notifikasi memang milik user yang sedang login
+    $tujuan = 'notifikasi.php';
     $stmt_cek = @mysqli_prepare($koneksi, "SELECT tautan FROM notifikasi WHERE id_notifikasi = ? AND id_user = ? LIMIT 1");
     if ($stmt_cek) {
         mysqli_stmt_bind_param($stmt_cek, "ii", $id_notif, $id_user);

@@ -27,6 +27,19 @@ if ($id_kategori < 0) {
     $id_kategori = 0;
 }
 
+if ($dari_tanggal !== '' && $sampai_tanggal !== '' && $dari_tanggal > $sampai_tanggal) {
+    $_SESSION['gagal'] = "Ekspor Excel ditolak! Pilihan tanggal tidak valid: Tanggal mulai tidak boleh melebihi tanggal akhir.";
+    $query_balik       = http_build_query([
+        'dari_tanggal'   => $dari_tanggal,
+        'sampai_tanggal' => $sampai_tanggal,
+        'id_kategori'    => $id_kategori > 0 ? $id_kategori : '',
+        'status'         => $status,
+        'lokasi'         => $lokasi,
+    ]);
+    header("Location: rekap.php?" . $query_balik);
+    exit;
+}
+
 $pola = '%' . $q . '%';
 $sql  = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                 pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor, pelapor.kontak AS kontak_pelapor
@@ -111,7 +124,14 @@ if ($q !== '') {
 }
 $teks_filter = count($info_filter) > 0 ? implode(" | ", $info_filter) : "Semua Data Laporan";
 
-catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda mengekspor rekap laporan ke Excel (" . $ringkasan['total'] . " data).", "rekap.php");
+catat_notifikasi(
+    $koneksi,
+    $_SESSION['id_user'],
+    'status',
+    "Anda mengekspor berkas rekapitulasi laporan dalam format Microsoft Excel berisi " . $ringkasan['total'] . " data laporan terfilter.",
+    "rekap.php",
+    "Ekspor Rekap Excel (" . $ringkasan['total'] . " Data)"
+);
 
 header("Content-Type: application/vnd.ms-excel; charset=utf-8");
 header("Content-Disposition: attachment; filename=Rekap_FindIt_Polibatam_" . date('Ymd') . ".xls");

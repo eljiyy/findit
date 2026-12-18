@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($nama === '' || $nim === '' || $kontak === '' || $password === '' || $konfirmasi_password === '') {
         $error = "Semua kolom bertanda bintang (*) wajib diisi!";
     } elseif (!validasi_kontak($kontak)) {
-        $error = "Nomor HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka.";
+        $error = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
     } elseif (strlen($password) < 6) {
         $error = "Password minimal harus 6 karakter.";
     } elseif ($password !== $konfirmasi_password) {
@@ -252,6 +252,6 @@ require_once 'includes/header.php';
 </section>
 
 </main>
-<script src="assets/js/script.js?v=20"></script>
+<script src="assets/js/script.js?v=24"></script>
 </body>
 </html>

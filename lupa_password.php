@@ -90,7 +90,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 mysqli_stmt_close($stmt_upd);
 
                 if ($berhasil) {
-                    catat_notifikasi($koneksi, $reset_id, 'akun', 'Password akun berhasil diatur ulang melalui fitur Lupa Password.', 'pengaturan_akun.php');
+                    catat_notifikasi(
+                        $koneksi,
+                        $reset_id,
+                        'akun',
+                        "Kata sandi akun Anda berhasil diatur ulang melalui fitur Lupa Password. Gunakan kata sandi baru tersebut untuk login kembali ke aplikasi FindIt.",
+                        "pengaturan_akun.php",
+                        "Kata Sandi Diatur Ulang"
+                    );
 
                     // bersihkan sesi reset maupun sesi login aktif agar user login ulang dengan password baru
                     session_unset();
@@ -260,6 +267,6 @@ require_once 'includes/header.php';
 </section>
 
 </main>
-<script src="assets/js/script.js?v=20"></script>
+<script src="assets/js/script.js?v=24"></script>
 </body>
 </html>

@@ -2,8 +2,14 @@
 require_once 'koneksi.php';
 wajib_admin();
 
-if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
-    $id_hapus = (int) $_GET['id'];
+if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus') {
+    $_SESSION['gagal'] = "Tindakan hapus harus dilakukan melalui tombol hapus resmi.";
+    header("Location: kategori.php");
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi']) && $_POST['aksi'] === 'hapus') {
+    $id_hapus = isset($_POST['id']) ? (int) $_POST['id'] : 0;
 
     if ($id_hapus <= 0) {
         $_SESSION['gagal'] = "ID kategori tidak valid.";
@@ -33,7 +39,14 @@ if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
                 mysqli_stmt_close($stmt_hapus);
 
                 if ($hapus) {
-                    catat_notifikasi($koneksi, $_SESSION['id_user'], 'hapus', "Anda menghapus kategori barang: " . $data_kat['nama_kategori'], "kategori.php");
+                    catat_notifikasi(
+                        $koneksi,
+                        $_SESSION['id_user'],
+                        'hapus',
+                        "Anda menghapus kategori barang '" . $data_kat['nama_kategori'] . "' dari daftar Data Master karena sudah tidak digunakan oleh laporan mana pun.",
+                        "kategori.php",
+                        "Kategori Barang Dihapus — " . $data_kat['nama_kategori']
+                    );
                     $_SESSION['sukses'] = "Kategori '" . $data_kat['nama_kategori'] . "' berhasil dihapus.";
                 } else {
                     $_SESSION['gagal'] = "Gagal menghapus kategori barang.";
@@ -78,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $mode_edit     = ($aksi === 'edit');
 
     if ($nama_kategori === '') {
-        $error = "Nama kategori barang wajib diisi!";
+        $error = "Nama kategori wajib diisi.";
     } elseif (strlen($nama_kategori) > 50) {
         $error = "Nama kategori maksimal 50 karakter.";
     } elseif ($mode_edit && $id_edit <= 0) {
@@ -92,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mysqli_stmt_close($stmt_dup);
 
         if ($ada_dup) {
-            $error = "Kategori '$nama_kategori' sudah terdaftar!";
+            $error = "Kategori sudah ada! Nama '$nama_kategori' sudah terdaftar sebelumnya.";
         } elseif ($mode_edit) {
             $stmt_upd = mysqli_prepare($koneksi, "UPDATE kategori_barang SET nama_kategori = ? WHERE id_kategori = ?");
             mysqli_stmt_bind_param($stmt_upd, "si", $nama_kategori, $id_edit);
@@ -100,8 +113,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mysqli_stmt_close($stmt_upd);
 
             if ($ok) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'edit', "Anda memperbarui kategori barang menjadi: $nama_kategori", "kategori.php");
-                $_SESSION['sukses'] = "Kategori barang berhasil diperbarui menjadi '$nama_kategori'!";
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'edit',
+                    "Anda memperbarui nama kategori barang pada Data Master menjadi '{$nama_kategori}'. Perubahan ini langsung berlaku di formulir dan filter katalog.",
+                    "kategori.php",
+                    "Kategori Diperbarui — {$nama_kategori}"
+                );
+                $_SESSION['sukses'] = "Kategori diperbarui menjadi '$nama_kategori'.";
                 header("Location: kategori.php");
                 exit;
             } else {
@@ -114,8 +134,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mysqli_stmt_close($stmt_ins);
 
             if ($ok) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'tambah', "Anda menambahkan kategori barang: $nama_kategori", "kategori.php");
-                $_SESSION['sukses'] = "Kategori barang '$nama_kategori' berhasil ditambahkan!";
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'tambah',
+                    "Anda menambahkan kategori barang baru '{$nama_kategori}' ke Data Master. Kategori tersebut kini dapat dipilih saat membuat laporan.",
+                    "kategori.php",
+                    "Kategori Ditambahkan — {$nama_kategori}"
+                );
+                $_SESSION['sukses'] = "Kategori ditambahkan: '$nama_kategori' berhasil disimpan ke daftar.";
                 header("Location: kategori.php");
                 exit;
             } else {
@@ -173,7 +200,7 @@ require_once 'includes/header.php';
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="kategori.php<?php echo $mode_edit ? '?edit=' . (int) $id_edit : ''; ?>" onsubmit="return validasiForm(this)">
+            <form method="POST" action="kategori.php<?php echo $mode_edit ? '?edit=' . (int) $id_edit : ''; ?>" novalidate onsubmit="return validasiForm(this)">
                 <input type="hidden" name="aksi" value="<?php echo $mode_edit ? 'edit' : 'tambah'; ?>">
                 <?php if ($mode_edit): ?>
                     <input type="hidden" name="id_kategori" value="<?php echo (int) $id_edit; ?>">
@@ -266,11 +293,16 @@ require_once 'includes/header.php';
                                 </td>
                                 <td class="teks-kanan tanpa-putus">
                                     <a href="kategori.php?edit=<?php echo (int) $kat['id_kategori']; ?>" class="btn btn-edit btn-kecil btn-pil">Edit</a>
-                                    <a
-                                        href="kategori.php?aksi=hapus&id=<?php echo (int) $kat['id_kategori']; ?>"
-                                        class="btn btn-bahaya btn-kecil btn-pil"
-                                        onclick="return konfirmasiHapus(this, <?php echo aman(json_encode('Yakin ingin menghapus kategori ' . $kat['nama_kategori'] . '?')); ?>)"
-                                    >Hapus</a>
+                                    <form
+                                        method="POST"
+                                        action="kategori.php"
+                                        class="form-inline"
+                                        onsubmit="return konfirmasiHapusForm(this, <?php echo aman(json_encode('Yakin ingin menghapus kategori ' . $kat['nama_kategori'] . '?')); ?>)"
+                                    >
+                                        <input type="hidden" name="aksi" value="hapus">
+                                        <input type="hidden" name="id" value="<?php echo (int) $kat['id_kategori']; ?>">
+                                        <button type="submit" class="btn btn-bahaya btn-kecil btn-pil">Hapus</button>
+                                    </form>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

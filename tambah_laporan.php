@@ -73,26 +73,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mysqli_stmt_close($stmt_kat);
     }
 
-    if (
-        ($tipe !== 'Hilang' && $tipe !== 'Ditemukan') ||
-        $nama_barang === '' ||
-        !$kat_valid ||
-        $tanggal === '' ||
-        $lokasi === '' ||
-        $ciri === '' ||
-        $nama_pelapor === '' ||
-        $nim === '' ||
-        $kontak === ''
-    ) {
-        $error = "Semua kolom bertanda bintang (*) termasuk identitas & kontak pelapor wajib diisi!";
-    } elseif (!validasi_tanggal($tanggal)) {
-        $error = "Format tanggal kejadian tidak valid!";
+    if ($tipe !== 'Hilang' && $tipe !== 'Ditemukan') {
+        $error = "Kolom Tipe Laporan wajib dipilih!";
+    } elseif ($nama_barang === '') {
+        $error = "Kolom Nama Barang wajib diisi!";
+    } elseif (!$kat_valid) {
+        $error = "Kolom Kategori Barang wajib dipilih!";
+    } elseif ($tanggal === '') {
+        $error = "Kolom Tanggal Kejadian wajib diisi!";
+    } elseif (($err_tgl = validasi_tanggal_kejadian($tanggal)) !== '') {
+        $error = $err_tgl;
+    } elseif ($lokasi === '') {
+        $error = "Kolom Lokasi di Kampus wajib diisi!";
+    } elseif ($ciri === '') {
+        $error = "Kolom Ciri-Ciri / Keterangan Detail wajib diisi!";
+    } elseif ($nama_pelapor === '') {
+        $error = "Kolom Nama Pelapor wajib diisi!";
+    } elseif ($nim === '') {
+        $error = "Kolom NIM / Identitas Pelapor wajib diisi!";
+    } elseif ($kontak === '') {
+        $error = "Kolom Kontak Pelapor wajib diisi!";
     } elseif (!validasi_kontak($kontak)) {
-        $error = "Nomor HP / WhatsApp tidak valid! Masukkan 9 s.d. 15 digit angka (contoh: 081277665544).";
+        $error = "Kontak tidak valid! Isi dengan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
     } elseif (!in_array($status, $daftar_status, true)) {
         $error = "Pilihan status laporan tidak valid.";
     } elseif ($is_admin && !in_array($status_verifikasi, $daftar_verifikasi, true)) {
         $error = "Pilihan status verifikasi tidak valid.";
+    } elseif ($is_admin && $status_verifikasi === 'Tidak Valid' && $catatan_admin === '') {
+        $error = "Catatan petugas wajib diisi jika laporan ditandai Tidak Valid!";
     } else {
         // validasi data ganda sesuai tipe, nama barang, tanggal, dan lokasi
         $stmt_dup = mysqli_prepare(
@@ -112,7 +120,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $foto_baru = '';
 
     if ($error === '') {
-        if (!proses_upload_berkas('foto', 'foto', ['jpg', 'jpeg', 'png', 'webp'], 2 * 1024 * 1024, $foto_baru, $error)) {
+        if (!isset($_FILES['foto']) || $_FILES['foto']['error'] === UPLOAD_ERR_NO_FILE) {
+            $error = "Foto bukti barang wajib diunggah.";
+        } elseif (!proses_upload_berkas('foto', 'foto', ['jpg', 'jpeg', 'png', 'webp'], 2 * 1024 * 1024, $foto_baru, $error)) {
             $foto_baru = '';
         }
     }
@@ -151,17 +161,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($berhasil) {
             if ($is_admin) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'tambah', "Anda menambahkan laporan $tipe: $nama_barang ($verifikasi_simpan)", "detail_laporan.php?id=" . $id_baru);
-                $nama_tujuan = kirim_notif_hasil_admin($koneksi, $id_baru, $nama_barang, $verifikasi_simpan, '', $status, $catatan_admin, $id_target_mhs, false);
+                $nama_petugas = trim((string) ($_SESSION['nama'] ?? 'Admin'));
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'tambah',
+                    "Anda ({$nama_petugas}) menambahkan laporan {$tipe} '{$nama_barang}' di lokasi {$lokasi} dengan status penyelesaian '{$status}' dan verifikasi '{$verifikasi_simpan}'.",
+                    "detail_laporan.php?id=" . $id_baru,
+                    "Laporan Baru Ditambahkan — {$nama_barang}"
+                );
+                $nama_tujuan    = kirim_notif_hasil_admin($koneksi, $id_baru, $nama_barang, $verifikasi_simpan, '', $status, $catatan_admin, $id_target_mhs, false);
+                $id_pemilik_usr = cari_id_user_by_nim($koneksi, $nim);
+                if ($id_pemilik_usr > 0 && $id_pemilik_usr !== $id_target_mhs && $id_pemilik_usr !== (int) $_SESSION['id_user'] && in_array($verifikasi_simpan, ['Valid', 'Tidak Valid'], true)) {
+                    $nama_pem = kirim_notif_hasil_admin($koneksi, $id_baru, $nama_barang, $verifikasi_simpan, '', $status, $catatan_admin, $id_pemilik_usr, false);
+                    if ($nama_tujuan === '' && $nama_pem !== '') {
+                        $nama_tujuan = $nama_pem;
+                    }
+                }
                 $tambahan    = $nama_tujuan !== '' ? " dan notifikasi terkirim ke {$nama_tujuan}" : "";
-                $_SESSION['sukses'] = "Laporan barang '$nama_barang' berhasil disimpan{$tambahan}!";
-                header("Location: laporan.php");
+                $_SESSION['sukses'] = ($verifikasi_simpan === 'Menunggu')
+                    ? "Laporan tersimpan dengan status {$status} dan menunggu verifikasi petugas{$tambahan}."
+                    : "Laporan tersimpan dengan status {$status} ({$verifikasi_simpan}){$tambahan}.";
             } else {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'tambah', "Laporan $tipe '$nama_barang' terkirim & menunggu konfirmasi Admin.", "detail_laporan.php?id=" . $id_baru);
-                kirim_notifikasi_ke_admin($koneksi, 'tambah', "Laporan baru dari $nama_pelapor ($nim): $nama_barang ($tipe) menunggu verifikasi.", "detail_laporan.php?id=" . $id_baru);
-                $_SESSION['sukses'] = "Laporan barang '$nama_barang' berhasil dikirim! Menunggu konfirmasi Admin sebelum tampil di Beranda.";
-                header("Location: laporan.php?milik=saya");
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'tambah',
+                    "Laporan {$tipe} Anda untuk barang '{$nama_barang}' di lokasi {$lokasi} berhasil tersimpan dengan status Aktif dan saat ini menunggu konfirmasi petugas Admin sebelum tampil di Beranda.",
+                    "detail_laporan.php?id=" . $id_baru,
+                    "Laporan Terkirim & Menunggu Verifikasi — {$nama_barang}"
+                );
+                kirim_notifikasi_ke_admin(
+                    $koneksi,
+                    'tambah',
+                    "Mahasiswa {$nama_pelapor} ({$nim}) mengirimkan laporan {$tipe} baru untuk barang '{$nama_barang}' di {$lokasi}. Silakan cek dan verifikasi laporan agar dapat ditayangkan di Beranda.",
+                    "detail_laporan.php?id=" . $id_baru,
+                    "Laporan Baru Menunggu Verifikasi — {$nama_barang}"
+                );
+                $_SESSION['sukses'] = "Laporan tersimpan dengan status Aktif dan menunggu verifikasi petugas.";
             }
+            header("Location: detail_laporan.php?id=" . $id_baru);
             exit;
         } else {
             hapus_file_upload($foto_baru);
@@ -194,7 +233,7 @@ require_once 'includes/header.php';
 
 <section class="kartu mb-0">
     <div class="kartu-body">
-        <form method="POST" action="tambah_laporan.php" enctype="multipart/form-data" onsubmit="return validasiForm(this)" class="grid-form-2">
+        <form method="POST" action="tambah_laporan.php" enctype="multipart/form-data" novalidate onsubmit="return validasiForm(this)" class="grid-form-2">
             <div>
                 <div class="form-seksi">1. Informasi Barang</div>
 
@@ -236,7 +275,7 @@ require_once 'includes/header.php';
                 <div class="form-baris-2">
                     <div class="form-grup">
                         <label for="tanggal" class="form-label">Tanggal Kejadian <span class="wajib">*</span></label>
-                        <input type="date" id="tanggal" name="tanggal" class="form-input" value="<?php echo aman($tanggal); ?>" required>
+                        <input type="date" id="tanggal" name="tanggal" class="form-input" min="2020-01-01" max="<?php echo date('Y-m-d'); ?>" value="<?php echo aman($tanggal); ?>" required>
                     </div>
 
                     <div class="form-grup">
@@ -278,16 +317,17 @@ require_once 'includes/header.php';
 
                 <div class="kotak-upload-foto">
                     <div class="form-grup mb-0">
-                        <label for="foto" class="form-label">Unggah Foto Barang</label>
+                        <label for="foto" class="form-label">Unggah Foto Barang <span class="wajib">*</span></label>
                         <input
                             type="file"
                             id="foto"
                             name="foto"
                             class="form-input"
-                            accept=".jpg,.jpeg,.png,.webp"
+                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                             onchange="pratinjauFoto(this, 'kotakPratinjauFoto')"
+                            required
                         >
-                        <div class="teks-kecil teks-redup mt-2">Opsional. Format JPG, JPEG, PNG, atau WebP (maks. 2 MB).</div>
+                        <div class="teks-kecil teks-redup mt-2">Wajib menyertakan foto bukti barang. Format JPG, JPEG, PNG, atau WebP (maks. 2 MB).</div>
                         <div id="kotakPratinjauFoto" class="kotak-pratinjau" style="display: none;"></div>
                     </div>
                 </div>
@@ -330,8 +370,8 @@ require_once 'includes/header.php';
                     </div>
 
                     <div class="form-grup">
-                        <label for="catatan_admin" class="form-label">Catatan Admin (Opsional)</label>
-                        <textarea id="catatan_admin" name="catatan_admin" rows="2" class="form-textarea" maxlength="255" placeholder="Catatan singkat untuk pelapor..."><?php echo aman($catatan_admin); ?></textarea>
+                        <label for="catatan_admin" class="form-label">Catatan Admin (Wajib jika Tidak Valid)</label>
+                        <textarea id="catatan_admin" name="catatan_admin" rows="2" class="form-textarea" maxlength="255" placeholder="Wajib diisi jika ditandai Tidak Valid..."><?php echo aman($catatan_admin); ?></textarea>
                     </div>
                 <?php endif; ?>
 
@@ -354,13 +394,13 @@ require_once 'includes/header.php';
                 </div>
 
                 <div class="form-grup">
-                    <label for="kontak" class="form-label">No. HP / WhatsApp Pelapor <span class="wajib">*</span></label>
+                    <label for="kontak" class="form-label">No. HP (08... / +62...) atau Email Pelapor <span class="wajib">*</span></label>
                     <input
                         type="text"
                         id="kontak"
                         name="kontak"
                         class="form-input"
-                        placeholder="Contoh: 081277665544"
+                        placeholder="Contoh: 081277665544, +6281277665544, atau email@polibatam.ac.id"
                         value="<?php echo aman($kontak); ?>"
                         required
                     >

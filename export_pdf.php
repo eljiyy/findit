@@ -150,6 +150,19 @@ if ($id_kategori < 0) {
     $id_kategori = 0;
 }
 
+if ($dari_tanggal !== '' && $sampai_tanggal !== '' && $dari_tanggal > $sampai_tanggal) {
+    $_SESSION['gagal'] = "Ekspor PDF ditolak! Pilihan tanggal tidak valid: Tanggal mulai tidak boleh melebihi tanggal akhir.";
+    $query_balik       = http_build_query([
+        'dari_tanggal'   => $dari_tanggal,
+        'sampai_tanggal' => $sampai_tanggal,
+        'id_kategori'    => $id_kategori > 0 ? $id_kategori : '',
+        'status'         => $status,
+        'lokasi'         => $lokasi,
+    ]);
+    header("Location: rekap.php?" . $query_balik);
+    exit;
+}
+
 $pola = '%' . $q . '%';
 $sql  = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                 pelapor.nama AS nama_pelapor, pelapor.kontak AS kontak_pelapor
@@ -234,7 +247,14 @@ if ($q !== '') {
 }
 $teks_filter = count($info_filter) > 0 ? implode(', ', $info_filter) : 'Semua Data';
 
-catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda mengekspor rekap laporan ke PDF (" . $ringkasan['total'] . " data).", "rekap.php");
+catat_notifikasi(
+    $koneksi,
+    $_SESSION['id_user'],
+    'status',
+    "Anda mencetak atau mengekspor rekapitulasi laporan ke format PDF ringkas sebanyak " . $ringkasan['total'] . " data laporan.",
+    "rekap.php",
+    "Ekspor Rekap PDF (" . $ringkasan['total'] . " Data)"
+);
 
 $pdf             = new PDF('P', 'mm', 'A4');
 $pdf->info_cetak = 'Dicetak: ' . date('d/m/Y H:i') . ' WIB  |  Petugas: ' . ($_SESSION['nama'] ?? 'Admin') . '  |  Filter: ' . $teks_filter;

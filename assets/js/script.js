@@ -1,4 +1,5 @@
 let tautanKonfirmasiAktif = null;
+let formKonfirmasiAktif = null;
 let elemenFokusSebelumnya = null;
 
 function toggleMenu() {
@@ -60,9 +61,10 @@ function tandaiSemuaNotif(event, tombol) {
             }
             document.querySelectorAll(".notif-item.belum-dibaca").forEach((item) => {
                 item.classList.remove("belum-dibaca");
-            });
-            document.querySelectorAll(".notif-titik").forEach((titik) => {
-                titik.remove();
+                const waktuEl = item.querySelector(".notif-waktu");
+                if (waktuEl && waktuEl.textContent.includes("Belum dibaca")) {
+                    waktuEl.textContent = waktuEl.textContent.replace("Belum dibaca", "Sudah dibaca");
+                }
             });
             if (tombol) {
                 tombol.style.display = "none";
@@ -115,6 +117,7 @@ function konfirmasiHapus(elemen, pesan) {
         return window.confirm(pesan || "Yakin ingin melanjutkan tindakan ini?");
     }
 
+    formKonfirmasiAktif = null;
     tautanKonfirmasiAktif = elemen.getAttribute("href");
     elemenFokusSebelumnya = elemen;
     teksPesan.textContent = pesan || "Tindakan ini tidak dapat dibatalkan.";
@@ -128,12 +131,122 @@ function konfirmasiHapus(elemen, pesan) {
     return false;
 }
 
+function konfirmasiHapusForm(form, pesan) {
+    if (!form) {
+        return false;
+    }
+    if (form.getAttribute("data-konfirmasi-ok") === "1") {
+        form.removeAttribute("data-konfirmasi-ok");
+        return true;
+    }
+
+    const modal = document.getElementById("modalKonfirmasi");
+    const teksPesan = document.getElementById("modalPesanKonfirmasi");
+    const tombolYa = document.getElementById("modalTombolYa");
+
+    if (!modal || !teksPesan) {
+        return window.confirm(pesan || "Yakin ingin menghapus data ini?");
+    }
+
+    tautanKonfirmasiAktif = null;
+    formKonfirmasiAktif = form;
+    elemenFokusSebelumnya = document.activeElement;
+    teksPesan.textContent = pesan || "Tindakan ini tidak dapat dibatalkan.";
+    if (tombolYa) {
+        tombolYa.textContent = "Ya, Hapus";
+    }
+    modal.classList.add("terbuka");
+    return false;
+}
+
+function cekCatatanTidakValid(form, nilaiVerifikasi) {
+    const verifikasi = String(nilaiVerifikasi || "").trim();
+    const catatan = form.querySelector('[name="catatan_admin"]');
+    if (catatan) {
+        catatan.classList.remove("input-error");
+    }
+    if (verifikasi === "Tidak Valid" && catatan && String(catatan.value || "").trim() === "") {
+        catatan.classList.add("input-error");
+        const alertLama = form.querySelector(".js-alert-validasi");
+        if (alertLama) {
+            alertLama.remove();
+        }
+        const kotak = document.createElement("div");
+        kotak.className = "alert alert-gagal js-alert-validasi";
+        const isi = document.createElement("div");
+        isi.textContent = "Catatan petugas wajib diisi jika laporan ditandai Tidak Valid.";
+        kotak.appendChild(isi);
+        form.prepend(kotak);
+        catatan.focus();
+        kotak.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return false;
+    }
+    return true;
+}
+
+function validasiVerifCepat(form, event) {
+    if (!form) {
+        return true;
+    }
+    const tombol = event && event.submitter ? event.submitter : document.activeElement;
+    const nilai = tombol && tombol.name === "status_verifikasi" ? String(tombol.value || "").trim() : "";
+    return cekCatatanTidakValid(form, nilai);
+}
+
+function konfirmasiUbahStatusAdmin(form, namaFieldStatus) {
+    if (!form) {
+        return true;
+    }
+    const fieldVerifikasi = form.querySelector('[name="status_verifikasi"]');
+    if (fieldVerifikasi && !cekCatatanTidakValid(form, fieldVerifikasi.value)) {
+        return false;
+    }
+
+    if (form.getAttribute("data-konfirmasi-ok") === "1") {
+        form.removeAttribute("data-konfirmasi-ok");
+        return true;
+    }
+
+    const statusLama = String(form.getAttribute("data-status-lama") || "").trim();
+    const fieldStatus = form.querySelector('[name="' + namaFieldStatus + '"]');
+    const statusBaru = fieldStatus ? String(fieldStatus.value || "").trim() : "";
+
+    const perluKonfirmasiKeluar = (statusLama === "Ditutup" || statusLama === "Dikembalikan") && statusBaru !== "" && statusBaru !== statusLama;
+    const perluKonfirmasiMasuk = (statusBaru === "Ditutup" || statusBaru === "Dikembalikan") && statusBaru !== statusLama;
+
+    if (perluKonfirmasiKeluar || perluKonfirmasiMasuk) {
+        const modal = document.getElementById("modalKonfirmasi");
+        const teksPesan = document.getElementById("modalPesanKonfirmasi");
+        const tombolYa = document.getElementById("modalTombolYa");
+        const pesan = perluKonfirmasiMasuk
+            ? "Apakah Anda yakin ingin mengubah status penyelesaian laporan menjadi '" + statusBaru + "'?"
+            : "Status laporan saat ini '" + statusLama + "'. Apakah Anda yakin ingin mengubah statusnya menjadi '" + statusBaru + "'?";
+
+        if (!modal || !teksPesan) {
+            return window.confirm(pesan);
+        }
+
+        formKonfirmasiAktif = form;
+        tautanKonfirmasiAktif = null;
+        elemenFokusSebelumnya = document.activeElement;
+        teksPesan.textContent = pesan;
+        if (tombolYa) {
+            tombolYa.textContent = "Ya, Ubah Status";
+        }
+        modal.classList.add("terbuka");
+        return false;
+    }
+
+    return true;
+}
+
 function tutupModalKonfirmasi() {
     const modal = document.getElementById("modalKonfirmasi");
     if (modal) {
         modal.classList.remove("terbuka");
     }
     tautanKonfirmasiAktif = null;
+    formKonfirmasiAktif = null;
     if (elemenFokusSebelumnya) {
         elemenFokusSebelumnya.focus();
         elemenFokusSebelumnya = null;
@@ -141,28 +254,226 @@ function tutupModalKonfirmasi() {
 }
 
 function lanjutkanKonfirmasi() {
+    if (formKonfirmasiAktif) {
+        const targetForm = formKonfirmasiAktif;
+        formKonfirmasiAktif = null;
+        const modal = document.getElementById("modalKonfirmasi");
+        if (modal) {
+            modal.classList.remove("terbuka");
+        }
+        targetForm.setAttribute("data-konfirmasi-ok", "1");
+        targetForm.submit();
+        return;
+    }
     if (tautanKonfirmasiAktif) {
         window.location.href = tautanKonfirmasiAktif;
     }
+}
+
+function validasiKontakKlien(nilai) {
+    const teks = String(nilai || "").trim();
+    if (teks === "") {
+        return false;
+    }
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(teks)) {
+        return true;
+    }
+    const bersih = teks.replace(/[\s-]+/g, "");
+    if (/^08[0-9]{8,13}$/.test(bersih)) {
+        return true;
+    }
+    if (/^\+62[1-9][0-9]{7,12}$/.test(bersih)) {
+        const jmlDigit = bersih.substring(1).length;
+        return jmlDigit >= 10 && jmlDigit <= 15;
+    }
+    return false;
+}
+
+function ambilNamaLabelKolom(form, kolom) {
+    const id = kolom.getAttribute("id");
+    if (id) {
+        const label = form.querySelector('label[for="' + id + '"]');
+        if (label) {
+            return label.textContent.replace(/\*/g, "").trim();
+        }
+    }
+    return kolom.getAttribute("name") || "wajib";
+}
+
+function tampilkanErrorFoto(input, pesan) {
+    if (!input) {
+        return;
+    }
+    hapusErrorFoto(input);
+    input.classList.add("input-error");
+    const kotak = document.createElement("div");
+    kotak.className = "teks-error-kolom";
+    kotak.setAttribute("role", "alert");
+    kotak.textContent = pesan;
+    input.insertAdjacentElement("afterend", kotak);
+}
+
+function hapusErrorFoto(input) {
+    if (!input) {
+        return;
+    }
+    input.classList.remove("input-error");
+    if (input.parentNode) {
+        input.parentNode.querySelectorAll(".teks-error-kolom").forEach((el) => el.remove());
+    }
+}
+
+function validasiFileFotoKlien(file) {
+    if (!file) {
+        return "";
+    }
+    const nama = String(file.name || "");
+    const ekstensi = nama.includes(".") ? nama.split(".").pop().toLowerCase() : "";
+    const ekstensiValid = ["jpg", "jpeg", "png", "webp"];
+    const mimeValid = ["image/jpeg", "image/png", "image/webp"];
+    const mime = String(file.type || "").toLowerCase();
+
+    if (!ekstensiValid.includes(ekstensi) || (mime !== "" && !mimeValid.includes(mime))) {
+        return "Format file tidak valid! Hanya file JPG, JPEG, PNG, atau WebP yang diperbolehkan.";
+    }
+    if (file.size <= 0) {
+        return "File foto kosong atau tidak dapat dibaca.";
+    }
+    if (file.size > 2 * 1024 * 1024) {
+        return "Ukuran file terlalu besar! Maksimal ukuran foto adalah 2 MB.";
+    }
+    return "";
 }
 
 function validasiForm(form) {
     if (!form) {
         return true;
     }
-    let adaKosong = false;
+
+    const alertLama = form.querySelector(".js-alert-validasi");
+    if (alertLama) {
+        alertLama.remove();
+    }
+
+    const daftarPesan = [];
+    let elemenPertama = null;
+
     form.querySelectorAll("[required]").forEach((kolom) => {
+        if (kolom.disabled) {
+            return;
+        }
+        if (kolom.type === "file") {
+            const adaFile = kolom.files && kolom.files.length > 0;
+            if (!adaFile) {
+                tampilkanErrorFoto(kolom, "Foto bukti barang wajib diunggah.");
+                daftarPesan.push("Foto bukti barang wajib diunggah.");
+                if (!elemenPertama) {
+                    elemenPertama = kolom;
+                }
+            } else {
+                const errFoto = validasiFileFotoKlien(kolom.files[0]);
+                if (errFoto !== "") {
+                    tampilkanErrorFoto(kolom, errFoto);
+                    daftarPesan.push(errFoto);
+                    if (!elemenPertama) {
+                        elemenPertama = kolom;
+                    }
+                } else {
+                    hapusErrorFoto(kolom);
+                }
+            }
+            return;
+        }
         if (String(kolom.value || "").trim() === "") {
             kolom.classList.add("input-error");
-            adaKosong = true;
+            const namaKolom = ambilNamaLabelKolom(form, kolom);
+            daftarPesan.push("Kolom '" + namaKolom + "' wajib diisi.");
+            if (!elemenPertama) {
+                elemenPertama = kolom;
+            }
         } else {
             kolom.classList.remove("input-error");
         }
     });
-    if (adaKosong) {
-        window.alert("Mohon lengkapi semua kolom yang wajib diisi (*).");
+
+    form.querySelectorAll('input[type="file"][name="foto"]').forEach((kolomFile) => {
+        if (kolomFile.disabled || kolomFile.hasAttribute("required")) {
+            return;
+        }
+        if (kolomFile.files && kolomFile.files.length > 0) {
+            const errFoto = validasiFileFotoKlien(kolomFile.files[0]);
+            if (errFoto !== "") {
+                tampilkanErrorFoto(kolomFile, errFoto);
+                daftarPesan.push(errFoto);
+                if (!elemenPertama) {
+                    elemenPertama = kolomFile;
+                }
+            } else {
+                hapusErrorFoto(kolomFile);
+            }
+        }
+    });
+
+    form.querySelectorAll('input[type="date"]').forEach((kolomTanggal) => {
+        const batasMin = kolomTanggal.getAttribute("min") || "";
+        const batasMax = kolomTanggal.getAttribute("max") || "";
+        const isi = String(kolomTanggal.value || "").trim();
+        if (isi !== "" && batasMin !== "" && isi < batasMin) {
+            kolomTanggal.classList.add("input-error");
+            daftarPesan.push("Tanggal kejadian minimal 1 Januari 2020.");
+            if (!elemenPertama) {
+                elemenPertama = kolomTanggal;
+            }
+        } else if (isi !== "" && batasMax !== "" && isi > batasMax) {
+            kolomTanggal.classList.add("input-error");
+            daftarPesan.push("Tanggal kejadian tidak boleh melebihi tanggal hari ini.");
+            if (!elemenPertama) {
+                elemenPertama = kolomTanggal;
+            }
+        }
+    });
+
+    const selectVerifikasi = form.querySelector('select[name="status_verifikasi"]');
+    const fieldCatatan = form.querySelector('[name="catatan_admin"]');
+    if (selectVerifikasi && selectVerifikasi.value === "Tidak Valid" && fieldCatatan && String(fieldCatatan.value || "").trim() === "") {
+        fieldCatatan.classList.add("input-error");
+        daftarPesan.push("Catatan petugas wajib diisi jika laporan ditandai Tidak Valid.");
+        if (!elemenPertama) {
+            elemenPertama = fieldCatatan;
+        }
+    } else if (fieldCatatan) {
+        fieldCatatan.classList.remove("input-error");
+    }
+
+    form.querySelectorAll('input[name="kontak"], input[name="no_hp"]').forEach((kolomKontak) => {
+        if (kolomKontak.disabled) {
+            return;
+        }
+        const isi = String(kolomKontak.value || "").trim();
+        if (isi !== "" && !validasiKontakKlien(isi)) {
+            kolomKontak.classList.add("input-error");
+            daftarPesan.push("Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.");
+            if (!elemenPertama) {
+                elemenPertama = kolomKontak;
+            }
+        }
+    });
+
+    if (daftarPesan.length > 0) {
+        const kotak = document.createElement("div");
+        kotak.className = "alert alert-gagal js-alert-validasi";
+        const isi = document.createElement("div");
+        isi.textContent = daftarPesan[0];
+        kotak.appendChild(isi);
+        form.prepend(kotak);
+
+        if (elemenPertama) {
+            elemenPertama.focus();
+        }
+        kotak.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return false;
     }
+
     return true;
 }
 
@@ -172,10 +483,35 @@ function pratinjauFoto(input, idWadah) {
         return;
     }
 
+    if (wadah.getAttribute("data-foto-lama") === "1" && !wadah.dataset.markupLama) {
+        wadah.dataset.markupLama = wadah.innerHTML;
+    }
+
+    hapusErrorFoto(input);
     const file = input.files && input.files[0];
+
     if (!file) {
-        wadah.innerHTML = "";
-        wadah.style.display = "none";
+        if (wadah.getAttribute("data-foto-lama") === "1" && wadah.dataset.markupLama) {
+            wadah.innerHTML = wadah.dataset.markupLama;
+            wadah.style.display = "flex";
+        } else if (wadah.getAttribute("data-foto-lama") !== "1") {
+            wadah.innerHTML = "";
+            wadah.style.display = "none";
+        }
+        return;
+    }
+
+    const errFoto = validasiFileFotoKlien(file);
+    if (errFoto !== "") {
+        input.value = "";
+        tampilkanErrorFoto(input, errFoto);
+        if (wadah.getAttribute("data-foto-lama") === "1" && wadah.dataset.markupLama) {
+            wadah.innerHTML = wadah.dataset.markupLama;
+            wadah.style.display = "flex";
+        } else if (wadah.getAttribute("data-foto-lama") !== "1") {
+            wadah.innerHTML = "";
+            wadah.style.display = "none";
+        }
         return;
     }
 
@@ -189,7 +525,7 @@ function pratinjauFoto(input, idWadah) {
 
         const info = document.createElement("span");
         info.className = "teks-kecil teks-redup";
-        info.textContent = file.name + " (" + Math.round(file.size / 1024) + " KB)";
+        info.textContent = "Pratinjau: " + file.name + " (" + Math.round(file.size / 1024) + " KB)";
 
         wadah.appendChild(img);
         wadah.appendChild(info);
@@ -231,6 +567,37 @@ function bukaLightbox(src, caption) {
     modal.classList.add("terbuka");
 }
 
+function tanganiGambarRusak(img) {
+    if (!img) {
+        return;
+    }
+    const kotak = img.closest(".produk-thumb, .detail-foto-kotak, .tabel-item-wrap, .kotak-pratinjau");
+    img.style.display = "none";
+    if (!kotak) {
+        return;
+    }
+    if (kotak.classList.contains("tabel-item-wrap")) {
+        if (!kotak.querySelector(".tabel-thumb-ikon")) {
+            const info = document.createElement("span");
+            info.className = "tabel-thumb-ikon kat-umum";
+            info.textContent = "-";
+            kotak.prepend(info);
+        }
+        return;
+    }
+    kotak.classList.remove("punya-foto");
+    const tombolZoom = kotak.querySelector(".detail-foto-zoom");
+    if (tombolZoom) {
+        tombolZoom.style.display = "none";
+    }
+    if (!kotak.querySelector(".kotak-foto-fallback")) {
+        const fallback = document.createElement("div");
+        fallback.className = "kotak-foto-fallback";
+        fallback.textContent = "Foto tidak tersedia";
+        kotak.appendChild(fallback);
+    }
+}
+
 function tutupLightbox() {
     const modal = document.getElementById("modalLightbox");
     const img = document.getElementById("lightboxGambar");
@@ -266,20 +633,6 @@ function togglePassword(idInput, tombol) {
         input.type = "password";
         tombol.innerHTML = ikonEye;
     }
-}
-
-function salinInfoLaporan(tombol) {
-    const teks = tombol ? (tombol.getAttribute("data-info") || "") : "";
-    if (!teks || !navigator.clipboard) {
-        return;
-    }
-    navigator.clipboard.writeText(teks).then(() => {
-        const isiLama = tombol.innerHTML;
-        tombol.textContent = "Info Tersalin";
-        setTimeout(() => {
-            tombol.innerHTML = isiLama;
-        }, 1800);
-    });
 }
 
 function tutupAlert(tombol) {

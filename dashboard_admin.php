@@ -10,8 +10,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verifikasi_cepat'])) 
 
     if ($id_laporan <= 0 || !in_array($verifikasi_baru, ['Valid', 'Tidak Valid'], true)) {
         $_SESSION['gagal'] = "Data verifikasi tidak valid.";
+    } elseif ($verifikasi_baru === 'Tidak Valid' && $catatan_admin === '') {
+        $_SESSION['gagal'] = "Catatan petugas wajib diisi jika laporan ditandai Tidak Valid.";
     } else {
-        $stmt_cek = mysqli_prepare($koneksi, "SELECT nama_barang, status, status_verifikasi FROM laporan_barang WHERE id_laporan = ? LIMIT 1");
+        $stmt_cek = mysqli_prepare(
+            $koneksi,
+            "SELECT laporan_barang.nama_barang, laporan_barang.status, laporan_barang.status_verifikasi, pelapor.nim AS nim_pelapor
+             FROM laporan_barang
+             JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+             WHERE laporan_barang.id_laporan = ?
+             LIMIT 1"
+        );
         mysqli_stmt_bind_param($stmt_cek, "i", $id_laporan);
         mysqli_stmt_execute($stmt_cek);
         $lap = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cek));
@@ -27,7 +36,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verifikasi_cepat'])) 
             mysqli_stmt_close($stmt_upd);
 
             if ($ok) {
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'status', "Anda memverifikasi laporan '" . $lap['nama_barang'] . "' sebagai {$verifikasi_baru}.", "detail_laporan.php?id=" . $id_laporan);
+                $nama_petugas = trim((string) ($_SESSION['nama'] ?? 'Admin'));
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'status',
+                    "Anda ({$nama_petugas}) memverifikasi laporan '" . $lap['nama_barang'] . "' dengan keputusan '{$verifikasi_baru}'. Laporan kini tercatat sesuai hasil pemeriksaan Anda.",
+                    "detail_laporan.php?id=" . $id_laporan,
+                    "Verifikasi Laporan Selesai — " . $lap['nama_barang']
+                );
                 $nama_tujuan = kirim_notif_hasil_admin(
                     $koneksi,
                     $id_laporan,
@@ -39,6 +56,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verifikasi_cepat'])) 
                     $id_target_mhs,
                     false
                 );
+                $id_pemilik_usr = cari_id_user_by_nim($koneksi, $lap['nim_pelapor'] ?? '');
+                if ($id_pemilik_usr > 0 && $id_pemilik_usr !== $id_target_mhs) {
+                    $nama_pem = kirim_notif_hasil_admin(
+                        $koneksi,
+                        $id_laporan,
+                        $lap['nama_barang'],
+                        $verifikasi_baru,
+                        $lap['status_verifikasi'] ?? 'Menunggu',
+                        $lap['status'] ?? 'Aktif',
+                        $catatan_admin,
+                        $id_pemilik_usr,
+                        false
+                    );
+                    if ($nama_tujuan === '' && $nama_pem !== '') {
+                        $nama_tujuan = $nama_pem;
+                    }
+                }
                 $tambahan = $nama_tujuan !== '' ? " dan notifikasi terkirim ke {$nama_tujuan}" : "";
                 $_SESSION['sukses'] = "Laporan '" . $lap['nama_barang'] . "' dinyatakan {$verifikasi_baru}{$tambahan}.";
             } else {
@@ -82,14 +116,25 @@ $sql_antrean = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
                 LIMIT 10";
 $res_antrean = mysqli_query($koneksi, $sql_antrean);
 
-$sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
-                       pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
-                FROM laporan_barang
-                JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
-                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
-                ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
-                LIMIT 8";
-$res_terbaru = mysqli_query($koneksi, $sql_terbaru);
+$pg_admin     = hitung_pagination($total_semua, $_GET['page'] ?? 1, 15);
+$batas_admin  = $pg_admin['per_halaman'];
+$offset_admin = $pg_admin['offset'];
+$sql_terbaru  = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
+                        pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
+                 FROM laporan_barang
+                 JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
+                 JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+                 ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
+                 LIMIT ? OFFSET ?";
+$stmt_terbaru = mysqli_prepare($koneksi, $sql_terbaru);
+mysqli_stmt_bind_param($stmt_terbaru, "ii", $batas_admin, $offset_admin);
+mysqli_stmt_execute($stmt_terbaru);
+$res_terbaru    = mysqli_stmt_get_result($stmt_terbaru);
+$daftar_terbaru = [];
+while ($row_item = mysqli_fetch_assoc($res_terbaru)) {
+    $daftar_terbaru[] = $row_item;
+}
+mysqli_stmt_close($stmt_terbaru);
 
 $daftar_mahasiswa = daftar_mahasiswa_notif($koneksi);
 $kode_admin       = isset($_SESSION['nim']) && trim($_SESSION['nim']) !== '' ? trim($_SESSION['nim']) : '-';
@@ -314,7 +359,7 @@ require_once 'includes/header.php';
                             <td>
                                 <div class="tabel-item-wrap">
                                     <?php if (!empty($jalur_foto_a)): ?>
-                                        <img src="<?php echo aman($jalur_foto_a); ?>" alt="<?php echo aman($antre['nama_barang']); ?>" class="tabel-thumb" loading="lazy">
+                                        <img src="<?php echo aman($jalur_foto_a); ?>" alt="<?php echo aman($antre['nama_barang']); ?>" class="tabel-thumb" loading="lazy" decoding="async" onerror="tanganiGambarRusak(this)">
                                     <?php else: ?>
                                         <span class="tabel-thumb-ikon <?php echo $info_kat_a['kelas']; ?>"><?php echo $info_kat_a['svg']; ?></span>
                                     <?php endif; ?>
@@ -334,7 +379,7 @@ require_once 'includes/header.php';
                                 <div class="teks-redup angka-tabular"><?php echo aman($antre['nim_pelapor']); ?></div>
                             </td>
                             <td>
-                                <form id="formVerif<?php echo $id_form; ?>" method="POST" action="dashboard_admin.php" class="form-verifikasi-mini">
+                                <form id="formVerif<?php echo $id_form; ?>" method="POST" action="dashboard_admin.php" class="form-verifikasi-mini" onsubmit="return validasiVerifCepat(this, event)">
                                     <input type="hidden" name="verifikasi_cepat" value="1">
                                     <input type="hidden" name="id_laporan" value="<?php echo $id_form; ?>">
                                     <select name="id_user_notif" class="form-select form-select-mini" title="Mahasiswa penerima notifikasi">
@@ -345,7 +390,7 @@ require_once 'includes/header.php';
                                             </option>
                                         <?php endforeach; ?>
                                     </select>
-                                    <input type="text" name="catatan_admin" class="form-input form-input-mini" maxlength="255" placeholder="Catatan opsional untuk mahasiswa...">
+                                    <input type="text" name="catatan_admin" class="form-input form-input-mini" maxlength="255" placeholder="Wajib diisi jika ditandai Tidak Valid...">
                                 </form>
                             </td>
                             <td class="teks-kanan tanpa-putus">
@@ -361,16 +406,16 @@ require_once 'includes/header.php';
     <?php endif; ?>
 </section>
 
-<section class="kartu mb-0">
+<section id="laporanTerbaruAdmin" class="kartu mb-0">
     <div class="kartu-header">
         <div>
-            <h3 class="kartu-judul">Laporan Terbaru &amp; Status Publikasi</h3>
-            <span class="teks-kecil teks-redup">Menampilkan 8 laporan terbaru untuk pemeriksaan verifikasi, status, dan tindak lanjut petugas</span>
+            <h3 class="kartu-judul">Semua Laporan &amp; Status Publikasi</h3>
+            <span class="teks-kecil teks-redup">Menampilkan <?php echo (int) $pg_admin['per_halaman']; ?> laporan per halaman untuk pemeriksaan verifikasi, status, dan tindak lanjut petugas</span>
         </div>
         <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Kelola Semua Laporan &rarr;</a>
     </div>
 
-    <?php if (mysqli_num_rows($res_terbaru) === 0): ?>
+    <?php if (count($daftar_terbaru) === 0): ?>
         <div class="kotak-kosong">
             <div class="ikon-kosong">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -395,7 +440,7 @@ require_once 'includes/header.php';
                     </tr>
                 </thead>
                 <tbody>
-                    <?php while ($baris = mysqli_fetch_assoc($res_terbaru)): ?>
+                    <?php foreach ($daftar_terbaru as $baris): ?>
                         <?php
                         $info_kat   = katalog_kategori_info($baris['nama_kategori']);
                         $jalur_foto = tampilkan_foto_barang($baris['foto'] ?? '');
@@ -404,7 +449,7 @@ require_once 'includes/header.php';
                             <td>
                                 <div class="tabel-item-wrap">
                                     <?php if (!empty($jalur_foto)): ?>
-                                        <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="tabel-thumb" loading="lazy">
+                                        <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="tabel-thumb" loading="lazy" decoding="async" onerror="tanganiGambarRusak(this)">
                                     <?php else: ?>
                                         <span class="tabel-thumb-ikon <?php echo $info_kat['kelas']; ?>"><?php echo $info_kat['svg']; ?></span>
                                     <?php endif; ?>
@@ -428,17 +473,25 @@ require_once 'includes/header.php';
                             <td class="teks-kanan tanpa-putus">
                                 <a href="detail_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-utama btn-kecil btn-pil">Detail / Ubah Status</a>
                                 <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-edit btn-kecil btn-pil">Edit</a>
-                                <a
-                                    href="laporan.php?aksi=hapus&id=<?php echo (int) $baris['id_laporan']; ?>"
-                                    class="btn btn-bahaya btn-kecil btn-pil"
-                                    onclick="return konfirmasiHapus(this, 'Yakin ingin menghapus data ini?')"
-                                >Hapus</a>
+                                <form
+                                    method="POST"
+                                    action="laporan.php"
+                                    class="form-inline"
+                                    onsubmit="return konfirmasiHapusForm(this, 'Yakin ingin menghapus data ini?')"
+                                >
+                                    <input type="hidden" name="aksi" value="hapus">
+                                    <input type="hidden" name="id" value="<?php echo (int) $baris['id_laporan']; ?>">
+                                    <input type="hidden" name="kembali" value="dashboard_admin.php">
+                                    <button type="submit" class="btn btn-bahaya btn-kecil btn-pil">Hapus</button>
+                                </form>
                             </td>
                         </tr>
-                    <?php endwhile; ?>
+                    <?php endforeach; ?>
                 </tbody>
             </table>
         </div>
+
+        <?php echo render_pagination($pg_admin, 'dashboard_admin.php', [], 'laporan', 'laporanTerbaruAdmin'); ?>
     <?php endif; ?>
 </section>
 

@@ -26,15 +26,40 @@ $total_selesai = mysqli_fetch_assoc($q_selesai)['total'];
 
 $notif_admin_mhs = ambil_notif_verifikasi($koneksi, $id_user);
 
-$sql_terbaru = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
-                       pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
-                FROM laporan_barang
-                JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
-                JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
-                WHERE laporan_barang.status_verifikasi = 'Valid'
-                ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
-                LIMIT 8";
-$res_terbaru = mysqli_query($koneksi, $sql_terbaru);
+// beranda utama khusus menampilkan laporan terverifikasi 3 hari terakhir
+$batas_3_hari = date('Y-m-d', strtotime('-3 days'));
+$sql_count_3  = "SELECT COUNT(*) AS total
+                 FROM laporan_barang
+                 WHERE status_verifikasi = 'Valid'
+                   AND tanggal >= ?";
+$stmt_cnt_3   = mysqli_prepare($koneksi, $sql_count_3);
+mysqli_stmt_bind_param($stmt_cnt_3, "s", $batas_3_hari);
+mysqli_stmt_execute($stmt_cnt_3);
+$total_3_hari = (int) (mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cnt_3))['total'] ?? 0);
+mysqli_stmt_close($stmt_cnt_3);
+
+$pg_beranda   = hitung_pagination($total_3_hari, $_GET['page'] ?? 1, 9);
+$sql_terbaru  = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
+                        pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
+                 FROM laporan_barang
+                 JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
+                 JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+                 WHERE laporan_barang.status_verifikasi = 'Valid'
+                   AND laporan_barang.tanggal >= ?
+                 ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
+                 LIMIT ? OFFSET ?";
+$stmt_terbaru = mysqli_prepare($koneksi, $sql_terbaru);
+$batas_hal    = $pg_beranda['per_halaman'];
+$offset_hal   = $pg_beranda['offset'];
+mysqli_stmt_bind_param($stmt_terbaru, "sii", $batas_3_hari, $batas_hal, $offset_hal);
+mysqli_stmt_execute($stmt_terbaru);
+$res_terbaru = mysqli_stmt_get_result($stmt_terbaru);
+
+$daftar_terbaru = [];
+while ($row_item = mysqli_fetch_assoc($res_terbaru)) {
+    $daftar_terbaru[] = $row_item;
+}
+mysqli_stmt_close($stmt_terbaru);
 
 $judul_halaman = "Beranda";
 require_once 'includes/header.php';
@@ -95,40 +120,23 @@ require_once 'includes/header.php';
 
 <?php if (count($notif_admin_mhs) > 0): ?>
     <section class="kartu panel-notif-verifikasi">
-        <div class="kartu-header">
-            <div>
-                <h3 class="kartu-judul">Pemberitahuan Verifikasi &amp; Pembaruan dari Admin</h3>
-                <span class="teks-kecil teks-redup">Hasil pengecekan laporan Anda atau pembaruan yang ditujukan kepada Anda</span>
-            </div>
-            <div class="grup-tombol">
-                <a href="laporan.php?milik=saya" class="btn btn-sekunder btn-kecil btn-pil">Buka Laporan Saya</a>
-                <a href="baca_notifikasi.php?semua=1" class="btn btn-utama btn-kecil btn-pil">Tandai Sudah Dibaca</a>
+        <div class="notif-panel-header">
+            <span class="notif-panel-judul">Notifikasi</span>
+            <div class="notif-header-aksi">
+                <a href="baca_notifikasi.php?semua=1" class="notif-aksi-teks">Tandai semua dibaca</a>
+                <a href="notifikasi.php" class="notif-aksi-teks">Lihat semua</a>
             </div>
         </div>
-        <div class="kartu-body daftar-notif-beranda">
+        <div class="notif-halaman-daftar">
             <?php foreach ($notif_admin_mhs as $nm): ?>
-                <?php
-                $kelas_baris = 'info';
-                $label_notif = 'Diperbarui Admin';
-                if ($nm['jenis'] === 'valid') {
-                    $kelas_baris = 'valid';
-                    $label_notif = 'Laporan Valid';
-                } elseif ($nm['jenis'] === 'tidak_valid') {
-                    $kelas_baris = 'tidak-valid';
-                    $label_notif = 'Tidak Valid';
-                }
-                ?>
-                <div class="item-notif-verifikasi <?php echo $kelas_baris; ?>">
-                    <div class="item-notif-teks">
-                        <div class="grup-tombol mb-1">
-                            <span class="badge <?php echo $kelas_baris === 'valid' ? 'badge-valid' : ($kelas_baris === 'tidak-valid' ? 'badge-tidak-valid' : 'badge-aktif'); ?>">
-                                <?php echo $label_notif; ?>
-                            </span>
-                            <span class="teks-kecil teks-redup"><?php echo aman(waktu_relatif($nm['waktu'])); ?></span>
-                        </div>
-                        <div class="teks-tebal" style="font-size: 0.9rem;"><?php echo aman($nm['pesan']); ?></div>
+                <?php $isi_nm = pecah_isi_notifikasi($nm); ?>
+                <div class="notif-item belum-dibaca">
+                    <div class="notif-judul"><?php echo aman($isi_nm['judul']); ?></div>
+                    <div class="notif-detail"><?php echo aman($isi_nm['detail']); ?></div>
+                    <div class="notif-meta-baris">
+                        <span class="notif-waktu"><?php echo aman(waktu_relatif($nm['waktu'])); ?></span>
+                        <a href="baca_notifikasi.php?id=<?php echo (int) $nm['id_notifikasi']; ?>" class="notif-link-detail">Lihat detail notifikasi</a>
                     </div>
-                    <a href="baca_notifikasi.php?id=<?php echo (int) $nm['id_notifikasi']; ?>" class="btn btn-sekunder btn-kecil btn-pil">Lihat Detail &rarr;</a>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -198,13 +206,15 @@ require_once 'includes/header.php';
 <section class="kartu mb-0">
     <div class="kartu-header">
         <div>
-            <h3 class="kartu-judul">Katalog Laporan Terbaru</h3>
-            <span class="teks-kecil teks-redup">Menampilkan 8 barang terbaru yang dilaporkan di lingkungan kampus</span>
+            <h3 class="kartu-judul">Laporan Terbaru (3 Hari Terakhir)</h3>
+            <span class="teks-kecil teks-redup">
+                Menampilkan laporan terverifikasi dalam 3 hari terakhir (<?php echo (int) $total_3_hari; ?> laporan). Data yang lebih lama tersedia di halaman Laporan Lengkap.
+            </span>
         </div>
-        <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Lihat Semua Katalog &rarr;</a>
+        <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Lihat Semua Laporan (Arsip Lengkap) &rarr;</a>
     </div>
 
-    <?php if (mysqli_num_rows($res_terbaru) === 0): ?>
+    <?php if (count($daftar_terbaru) === 0): ?>
         <div class="kotak-kosong">
             <div class="ikon-kosong">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -212,23 +222,32 @@ require_once 'includes/header.php';
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
             </div>
-            <h3>Data tidak ditemukan</h3>
+            <h3>Belum ada laporan baru dalam 3 hari terakhir.</h3>
+            <p class="teks-redup teks-kecil mb-3">
+                Laporan yang berusia lebih dari 3 hari tidak ditampilkan di Beranda dan tersimpan di halaman Laporan Lengkap.
+            </p>
+            <div class="grup-tombol" style="justify-content: center;">
+                <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Lihat Laporan Sebelumnya</a>
+                <a href="tambah_laporan.php" class="btn btn-utama btn-kecil btn-pil">+ Buat Laporan Baru</a>
+            </div>
         </div>
     <?php else: ?>
         <div class="wadah-katalog">
             <div class="grid-katalog">
-                <?php while ($baris = mysqli_fetch_assoc($res_terbaru)): ?>
+                <?php foreach ($daftar_terbaru as $baris): ?>
                     <?php
-                    $info_kat     = katalog_kategori_info($baris['nama_kategori']);
-                    $jalur_foto   = tampilkan_foto_barang($baris['foto'] ?? '');
-                    $boleh_kelola = $is_admin || ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                    $info_kat    = katalog_kategori_info($baris['nama_kategori']);
+                    $jalur_foto  = tampilkan_foto_barang($baris['foto'] ?? '');
+                    $is_pemilik  = ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                    $boleh_edit  = $is_admin || ($is_pemilik && ($baris['status_verifikasi'] ?? 'Valid') === 'Tidak Valid');
+                    $boleh_hapus = $is_admin || $is_pemilik;
                     ?>
                     <article class="kartu-produk">
                         <div class="produk-thumb <?php echo !empty($jalur_foto) ? 'punya-foto' : $info_kat['kelas']; ?>">
                             <div class="produk-badge-kiri"><?php echo badge_tipe($baris['tipe']); ?></div>
                             <div class="produk-badge-kanan"><?php echo badge_status($baris['status']); ?></div>
                             <?php if (!empty($jalur_foto)): ?>
-                                <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="produk-foto" loading="lazy">
+                                <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="produk-foto" loading="lazy" decoding="async" onerror="tanganiGambarRusak(this)">
                             <?php else: ?>
                                 <div class="produk-ikon"><?php echo $info_kat['svg']; ?></div>
                             <?php endif; ?>
@@ -262,31 +281,46 @@ require_once 'includes/header.php';
                         <div class="produk-footer">
                             <span class="produk-pelapor"><?php echo aman($baris['nama_pelapor']); ?></span>
                             <div class="produk-aksi">
-                                <?php if ($boleh_kelola): ?>
-                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn-ikon btn-edit" title="Edit Laporan">
+                                <?php if ($boleh_edit): ?>
+                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn-ikon btn-edit" title="<?php echo $is_admin ? 'Edit Laporan' : 'Perbaiki Laporan'; ?>">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M12 20h9"></path>
                                             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
                                         </svg>
                                     </a>
-                                    <a
-                                        href="laporan.php?aksi=hapus&id=<?php echo (int) $baris['id_laporan']; ?>"
-                                        class="btn-ikon btn-bahaya"
-                                        title="Hapus Laporan"
-                                        onclick="return konfirmasiHapus(this, 'Yakin ingin menghapus data ini?')"
+                                <?php endif; ?>
+                                <?php if ($boleh_hapus): ?>
+                                    <form
+                                        method="POST"
+                                        action="laporan.php"
+                                        class="form-inline"
+                                        onsubmit="return konfirmasiHapusForm(this, 'Yakin ingin menghapus data ini?')"
                                     >
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                            <polyline points="3 6 5 6 21 6"></polyline>
-                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                                        </svg>
-                                    </a>
+                                        <input type="hidden" name="aksi" value="hapus">
+                                        <input type="hidden" name="id" value="<?php echo (int) $baris['id_laporan']; ?>">
+                                        <input type="hidden" name="kembali" value="index.php">
+                                        <button type="submit" class="btn-ikon btn-bahaya" title="Hapus Laporan">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                <polyline points="3 6 5 6 21 6"></polyline>
+                                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                            </svg>
+                                        </button>
+                                    </form>
                                 <?php endif; ?>
                                 <a href="detail_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-utama btn-kecil btn-pil">Lihat Detail</a>
                             </div>
                         </div>
                     </article>
-                <?php endwhile; ?>
+                <?php endforeach; ?>
             </div>
+        </div>
+
+        <?php if ($pg_beranda['total_halaman'] > 1): ?>
+            <?php echo render_pagination($pg_beranda, 'index.php', [], 'laporan terbaru'); ?>
+        <?php endif; ?>
+
+        <div class="beranda-footer-arsip">
+            <a href="laporan.php" class="btn btn-utama btn-pil">Lihat Semua Laporan (Arsip Lengkap) &rarr;</a>
         </div>
     <?php endif; ?>
 </section>

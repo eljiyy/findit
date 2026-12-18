@@ -5,8 +5,19 @@ cek_login();
 $is_admin = ($_SESSION['role'] === 'admin');
 $nim_user = isset($_SESSION['nim']) ? $_SESSION['nim'] : '';
 
-if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
-    $id_hapus = (int) $_GET['id'];
+if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus') {
+    $_SESSION['gagal'] = "Tindakan hapus harus dilakukan melalui tombol hapus resmi.";
+    header("Location: laporan.php");
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi']) && $_POST['aksi'] === 'hapus') {
+    $id_hapus        = isset($_POST['id']) ? (int) $_POST['id'] : 0;
+    $kembali_aman    = 'laporan.php';
+    $daftar_tujuan   = ['index.php', 'dashboard_admin.php', 'laporan.php', 'laporan.php?milik=saya'];
+    if (!empty($_POST['kembali']) && in_array($_POST['kembali'], $daftar_tujuan, true)) {
+        $kembali_aman = $_POST['kembali'];
+    }
 
     if ($id_hapus <= 0) {
         $_SESSION['gagal'] = "ID laporan tidak valid.";
@@ -35,21 +46,36 @@ if (isset($_GET['aksi']) && $_GET['aksi'] === 'hapus' && isset($_GET['id'])) {
 
             if ($hapus) {
                 hapus_file_upload($data_lap['foto'] ?? '');
-                catat_notifikasi($koneksi, $_SESSION['id_user'], 'hapus', "Anda menghapus laporan: " . $data_lap['nama_barang'], "laporan.php");
+                $nama_pelaku = trim((string) ($_SESSION['nama'] ?? ($is_admin ? 'Admin' : 'Pelapor')));
+                catat_notifikasi(
+                    $koneksi,
+                    $_SESSION['id_user'],
+                    'hapus',
+                    "Anda ({$nama_pelaku}) telah menghapus laporan barang '" . $data_lap['nama_barang'] . "' secara permanen dari sistem FindIt.",
+                    "laporan.php",
+                    "Laporan Dihapus — " . $data_lap['nama_barang']
+                );
                 if ($is_admin) {
                     $id_pemilik = cari_id_user_by_nim($koneksi, $data_lap['nim_pelapor']);
                     if ($id_pemilik > 0 && $id_pemilik !== (int) $_SESSION['id_user']) {
-                        catat_notifikasi($koneksi, $id_pemilik, 'hapus', "Laporan '" . $data_lap['nama_barang'] . "' dihapus oleh Admin.", "laporan.php?milik=saya");
+                        catat_notifikasi(
+                            $koneksi,
+                            $id_pemilik,
+                            'hapus',
+                            "Petugas Admin ({$nama_pelaku}) menghapus laporan Anda '" . $data_lap['nama_barang'] . "' dari sistem karena sudah selesai atau tidak sesuai ketentuan.",
+                            "laporan.php?milik=saya",
+                            "Laporan Dihapus oleh Admin — " . $data_lap['nama_barang']
+                        );
                     }
                 }
-                $_SESSION['sukses'] = "Laporan '" . $data_lap['nama_barang'] . "' berhasil dihapus.";
+                $_SESSION['sukses'] = "Laporan dihapus — '" . $data_lap['nama_barang'] . "' berhasil dihapus dari sistem.";
             } else {
                 $_SESSION['gagal'] = "Gagal menghapus laporan.";
             }
         }
     }
 
-    header("Location: laporan.php");
+    header("Location: " . $kembali_aman);
     exit;
 }
 
@@ -88,25 +114,22 @@ $notif_pelapor = (!$is_admin && $milik === 'saya') ? ambil_notif_verifikasi($kon
 $res_kategori = mysqli_query($koneksi, "SELECT * FROM kategori_barang ORDER BY nama_kategori ASC");
 $res_lokasi   = mysqli_query($koneksi, "SELECT DISTINCT lokasi FROM laporan_barang ORDER BY lokasi ASC");
 
-$pola = '%' . $q . '%';
-$sql  = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
-                pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
-         FROM laporan_barang
-         JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
-         JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
-         WHERE (? = '' OR laporan_barang.nama_barang LIKE ? OR laporan_barang.lokasi LIKE ? OR laporan_barang.ciri LIKE ? OR laporan_barang.tipe LIKE ? OR laporan_barang.status LIKE ? OR kategori_barang.nama_kategori LIKE ? OR pelapor.nama LIKE ?)
-           AND (? = '' OR pelapor.nim = ?)
-           AND (? = 0  OR laporan_barang.id_kategori = ?)
-           AND (? = '' OR laporan_barang.lokasi = ?)
-           AND (? = '' OR laporan_barang.tipe = ?)
-           AND (? = '' OR laporan_barang.status = ?)
-           AND (? = 1  OR ? = 1 OR laporan_barang.status_verifikasi = 'Valid')
-           AND (? = '' OR laporan_barang.status_verifikasi = ?)
-         ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC";
+$pola      = '%' . $q . '%';
+$sql_where = "FROM laporan_barang
+              JOIN kategori_barang ON laporan_barang.id_kategori = kategori_barang.id_kategori
+              JOIN pelapor ON laporan_barang.id_pelapor = pelapor.id_pelapor
+              WHERE (? = '' OR laporan_barang.nama_barang LIKE ? OR laporan_barang.lokasi LIKE ? OR laporan_barang.ciri LIKE ? OR laporan_barang.tipe LIKE ? OR laporan_barang.status LIKE ? OR kategori_barang.nama_kategori LIKE ? OR pelapor.nama LIKE ?)
+                AND (? = '' OR pelapor.nim = ?)
+                AND (? = 0  OR laporan_barang.id_kategori = ?)
+                AND (? = '' OR laporan_barang.lokasi = ?)
+                AND (? = '' OR laporan_barang.tipe = ?)
+                AND (? = '' OR laporan_barang.status = ?)
+                AND (? = 1  OR ? = 1 OR laporan_barang.status_verifikasi = 'Valid')
+                AND (? = '' OR laporan_barang.status_verifikasi = ?)";
 
-$stmt_cari = mysqli_prepare($koneksi, $sql);
+$stmt_count = mysqli_prepare($koneksi, "SELECT COUNT(*) AS total " . $sql_where);
 mysqli_stmt_bind_param(
-    $stmt_cari,
+    $stmt_count,
     "ssssssssssiissssssiiss",
     $q,
     $pola,
@@ -131,6 +154,49 @@ mysqli_stmt_bind_param(
     $filter_verif,
     $filter_verif
 );
+mysqli_stmt_execute($stmt_count);
+$jumlah_data = (int) (mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_count))['total'] ?? 0);
+mysqli_stmt_close($stmt_count);
+
+$per_halaman = $is_admin ? 15 : 12;
+$pg          = hitung_pagination($jumlah_data, $_GET['page'] ?? 1, $per_halaman);
+$batas_hal   = $pg['per_halaman'];
+$offset_hal  = $pg['offset'];
+
+$sql       = "SELECT laporan_barang.*, kategori_barang.nama_kategori,
+                     pelapor.nama AS nama_pelapor, pelapor.nim AS nim_pelapor
+              " . $sql_where . "
+              ORDER BY laporan_barang.tanggal DESC, laporan_barang.id_laporan DESC
+              LIMIT ? OFFSET ?";
+$stmt_cari = mysqli_prepare($koneksi, $sql);
+mysqli_stmt_bind_param(
+    $stmt_cari,
+    "ssssssssssiissssssiissii",
+    $q,
+    $pola,
+    $pola,
+    $pola,
+    $pola,
+    $pola,
+    $pola,
+    $pola,
+    $filter_nim,
+    $filter_nim,
+    $id_kategori,
+    $id_kategori,
+    $lokasi,
+    $lokasi,
+    $tipe,
+    $tipe,
+    $status,
+    $status,
+    $admin_flag,
+    $milik_flag,
+    $filter_verif,
+    $filter_verif,
+    $batas_hal,
+    $offset_hal
+);
 mysqli_stmt_execute($stmt_cari);
 $result = mysqli_stmt_get_result($stmt_cari);
 
@@ -139,7 +205,6 @@ while ($baris = mysqli_fetch_assoc($result)) {
     $daftar_laporan[] = $baris;
 }
 mysqli_stmt_close($stmt_cari);
-$jumlah_data = count($daftar_laporan);
 
 $query_ekspor = http_build_query(array_filter([
     'q'           => $q,
@@ -152,17 +217,17 @@ $query_ekspor = http_build_query(array_filter([
 }));
 $suffix_ekspor = $query_ekspor !== '' ? '?' . $query_ekspor : '';
 
-$judul_halaman = ($milik === 'saya') ? "Laporan Saya" : "Katalog Laporan";
+$judul_halaman = ($milik === 'saya') ? "Laporan Saya" : ($is_admin ? "Kelola Laporan" : "Laporan Lengkap");
 require_once 'includes/header.php';
 ?>
 
 <section class="<?php echo $kelas_banner; ?>">
     <div>
-        <h2><?php echo ($milik === 'saya') ? 'Laporan Saya (NIM ' . aman($nim_user) . ')' : 'Katalog Barang Hilang &amp; Temuan'; ?></h2>
+        <h2><?php echo ($milik === 'saya') ? 'Laporan Saya (NIM ' . aman($nim_user) . ')' : ($is_admin ? 'Kelola Seluruh Laporan Kampus' : 'Laporan Lengkap Barang Hilang &amp; Temuan'); ?></h2>
         <p class="subjudul">
             <?php echo ($milik === 'saya')
-                ? 'Kelola daftar laporan barang yang pernah Anda ajukan.'
-                : 'Telusuri katalog barang kampus atau saring berdasarkan kategori, lokasi, tipe, dan status.'; ?>
+                ? 'Kelola daftar laporan barang yang pernah Anda ajukan beserta status verifikasinya.'
+                : 'Menampilkan seluruh arsip laporan (3 hari terbaru maupun sebelumnya) lengkap dengan filter dan pencarian cepat.'; ?>
         </p>
     </div>
     <a href="tambah_laporan.php" class="btn btn-amber">+ Tambah Laporan</a>
@@ -170,37 +235,23 @@ require_once 'includes/header.php';
 
 <?php if (count($notif_pelapor) > 0): ?>
     <section class="kartu panel-notif-verifikasi">
-        <div class="kartu-header">
-            <div>
-                <h3 class="kartu-judul">Status Konfirmasi &amp; Pembaruan dari Admin</h3>
-                <span class="teks-kecil teks-redup">Laporan akan tampil di Beranda jika sudah dinyatakan Valid oleh Admin</span>
+        <div class="notif-panel-header">
+            <span class="notif-panel-judul">Notifikasi</span>
+            <div class="notif-header-aksi">
+                <a href="baca_notifikasi.php?semua=1" class="notif-aksi-teks">Tandai semua dibaca</a>
+                <a href="notifikasi.php" class="notif-aksi-teks">Lihat semua</a>
             </div>
-            <a href="baca_notifikasi.php?semua=1" class="btn btn-utama btn-kecil btn-pil">Tandai Sudah Dibaca</a>
         </div>
-        <div class="kartu-body daftar-notif-beranda">
+        <div class="notif-halaman-daftar">
             <?php foreach ($notif_pelapor as $np): ?>
-                <?php
-                $kelas_baris = 'info';
-                $label_notif = 'Diperbarui Admin';
-                if ($np['jenis'] === 'valid') {
-                    $kelas_baris = 'valid';
-                    $label_notif = 'Laporan Valid';
-                } elseif ($np['jenis'] === 'tidak_valid') {
-                    $kelas_baris = 'tidak-valid';
-                    $label_notif = 'Tidak Valid';
-                }
-                ?>
-                <div class="item-notif-verifikasi <?php echo $kelas_baris; ?>">
-                    <div class="item-notif-teks">
-                        <div class="grup-tombol mb-1">
-                            <span class="badge <?php echo $kelas_baris === 'valid' ? 'badge-valid' : ($kelas_baris === 'tidak-valid' ? 'badge-tidak-valid' : 'badge-aktif'); ?>">
-                                <?php echo $label_notif; ?>
-                            </span>
-                            <span class="teks-kecil teks-redup"><?php echo aman(waktu_relatif($np['waktu'])); ?></span>
-                        </div>
-                        <div class="teks-tebal" style="font-size: 0.9rem;"><?php echo aman($np['pesan']); ?></div>
+                <?php $isi_np = pecah_isi_notifikasi($np); ?>
+                <div class="notif-item belum-dibaca">
+                    <div class="notif-judul"><?php echo aman($isi_np['judul']); ?></div>
+                    <div class="notif-detail"><?php echo aman($isi_np['detail']); ?></div>
+                    <div class="notif-meta-baris">
+                        <span class="notif-waktu"><?php echo aman(waktu_relatif($np['waktu'])); ?></span>
+                        <a href="baca_notifikasi.php?id=<?php echo (int) $np['id_notifikasi']; ?>" class="notif-link-detail">Lihat detail notifikasi</a>
                     </div>
-                    <a href="baca_notifikasi.php?id=<?php echo (int) $np['id_notifikasi']; ?>" class="btn btn-sekunder btn-kecil btn-pil">Lihat Detail &rarr;</a>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -246,7 +297,9 @@ require_once 'includes/header.php';
                     <a href="laporan.php?tipe=Hilang<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $tipe === 'Hilang' ? 'aktif' : ''; ?>">Hilang</a>
                     <a href="laporan.php?tipe=Ditemukan<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $tipe === 'Ditemukan' ? 'aktif' : ''; ?>">Ditemukan</a>
                     <a href="laporan.php?status=Aktif<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $status === 'Aktif' ? 'aktif' : ''; ?>">Aktif</a>
+                    <a href="laporan.php?status=Cocok%2FDitemukan<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $status === 'Cocok/Ditemukan' ? 'aktif' : ''; ?>">Cocok/Ditemukan</a>
                     <a href="laporan.php?status=Dikembalikan<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $status === 'Dikembalikan' ? 'aktif' : ''; ?>">Dikembalikan</a>
+                    <a href="laporan.php?status=Ditutup<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $status === 'Ditutup' ? 'aktif' : ''; ?>">Ditutup</a>
                     <?php if ($is_admin || $milik === 'saya'): ?>
                         <a href="laporan.php?verifikasi=Menunggu<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $verifikasi === 'Menunggu' ? 'aktif' : ''; ?>">Menunggu Verifikasi</a>
                         <a href="laporan.php?verifikasi=Tidak%20Valid<?php echo $milik === 'saya' ? '&milik=saya' : ''; ?>" class="chip-cepat <?php echo $verifikasi === 'Tidak Valid' ? 'aktif' : ''; ?>">Tidak Valid</a>
@@ -264,13 +317,13 @@ require_once 'includes/header.php';
                         </svg>
                     </button>
                     <?php if ($ada_filter_aktif): ?>
-                        <a href="laporan.php" class="btn btn-bahaya btn-kecil btn-pil">Reset Semua</a>
+                        <a href="laporan.php<?php echo $milik === 'saya' ? '?milik=saya' : ''; ?>" class="btn btn-bahaya btn-kecil btn-pil">Reset Pencarian</a>
                     <?php endif; ?>
                 </div>
             </div>
 
             <div id="panelFilterLanjutan" class="panel-filter-lanjutan <?php echo $ada_lanjutan ? 'terbuka' : ''; ?>">
-                <div class="baris-filter-4">
+                <div class="<?php echo ($is_admin || $milik === 'saya') ? 'baris-filter-5' : 'baris-filter-4'; ?>">
                     <div>
                         <label for="id_kategori" class="form-label">Kategori</label>
                         <select id="id_kategori" name="id_kategori" class="form-select">
@@ -315,12 +368,25 @@ require_once 'includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <?php if ($is_admin || $milik === 'saya'): ?>
+                        <div>
+                            <label for="verifikasi" class="form-label">Verifikasi</label>
+                            <select id="verifikasi" name="verifikasi" class="form-select">
+                                <option value="">Semua Verifikasi</option>
+                                <?php foreach ($daftar_verifikasi as $vf): ?>
+                                    <option value="<?php echo aman($vf); ?>" <?php echo $verifikasi === $vf ? 'selected' : ''; ?>>
+                                        <?php echo aman($vf); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="baris-aksi-filter">
                     <button type="submit" class="btn btn-gelap btn-kecil btn-pil">Terapkan Filter</button>
                     <?php if ($ada_filter_aktif): ?>
-                        <a href="laporan.php<?php echo $milik === 'saya' ? '?milik=saya' : ''; ?>" class="btn btn-sekunder btn-kecil btn-pil">Reset</a>
+                        <a href="laporan.php<?php echo $milik === 'saya' ? '?milik=saya' : ''; ?>" class="btn btn-sekunder btn-kecil btn-pil">Reset Pencarian</a>
                     <?php endif; ?>
                 </div>
             </div>
@@ -332,10 +398,14 @@ require_once 'includes/header.php';
     <div class="kartu-header">
         <div>
             <span class="teks-kecil teks-redup">
-                Menampilkan <strong class="teks-tebal"><?php echo (int) $jumlah_data; ?></strong> barang di katalog
+                <?php if ($ada_filter_aktif): ?>
+                    Menampilkan <strong class="teks-tebal"><?php echo (int) $jumlah_data; ?></strong> laporan yang cocok
+                <?php else: ?>
+                    Menampilkan <strong class="teks-tebal"><?php echo (int) $jumlah_data; ?></strong> laporan barang di katalog
+                <?php endif; ?>
             </span>
             <?php if (!$is_admin): ?>
-                <div class="teks-kecil teks-redup">Mahasiswa hanya dapat mengubah atau menghapus laporan miliknya sendiri.</div>
+                <div class="teks-kecil teks-redup">Mahasiswa hanya dapat mengubah laporannya sendiri apabila ditandai Tidak Valid oleh petugas.</div>
             <?php endif; ?>
         </div>
 
@@ -382,25 +452,30 @@ require_once 'includes/header.php';
             </div>
             <h3>Data tidak ditemukan</h3>
             <p class="teks-redup teks-kecil mb-3">
-                Tidak ada barang yang cocok dengan kata kunci atau filter yang Anda pilih.
+                Tidak ada laporan yang cocok dengan kata kunci atau filter Anda. Coba ubah kata kunci pencarian, atur ulang filter, atau buat laporan baru.
             </p>
-            <a href="laporan.php" class="btn btn-sekunder btn-kecil btn-pil">Reset Filter</a>
+            <div class="grup-tombol" style="justify-content: center;">
+                <a href="laporan.php<?php echo $milik === 'saya' ? '?milik=saya' : ''; ?>" class="btn btn-sekunder btn-kecil btn-pil">Reset Pencarian</a>
+                <a href="tambah_laporan.php" class="btn btn-utama btn-kecil btn-pil">+ Buat Laporan Baru</a>
+            </div>
         </div>
     <?php else: ?>
         <div id="tampilanKartu" class="wadah-katalog">
             <div class="grid-katalog">
                 <?php foreach ($daftar_laporan as $baris): ?>
                     <?php
-                    $info_kat     = katalog_kategori_info($baris['nama_kategori']);
-                    $jalur_foto   = tampilkan_foto_barang($baris['foto'] ?? '');
-                    $boleh_kelola = $is_admin || ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                    $info_kat    = katalog_kategori_info($baris['nama_kategori']);
+                    $jalur_foto  = tampilkan_foto_barang($baris['foto'] ?? '');
+                    $is_pemilik  = ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                    $boleh_edit  = $is_admin || ($is_pemilik && ($baris['status_verifikasi'] ?? 'Valid') === 'Tidak Valid');
+                    $boleh_hapus = $is_admin || $is_pemilik;
                     ?>
                     <article class="kartu-produk">
                         <div class="produk-thumb <?php echo !empty($jalur_foto) ? 'punya-foto' : $info_kat['kelas']; ?>">
                             <div class="produk-badge-kiri"><?php echo badge_tipe($baris['tipe']); ?></div>
                             <div class="produk-badge-kanan"><?php echo badge_status($baris['status']); ?></div>
                             <?php if (!empty($jalur_foto)): ?>
-                                <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="produk-foto" loading="lazy">
+                                <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="produk-foto" loading="lazy" decoding="async" onerror="tanganiGambarRusak(this)">
                             <?php else: ?>
                                 <div class="produk-ikon"><?php echo $info_kat['svg']; ?></div>
                             <?php endif; ?>
@@ -440,24 +515,31 @@ require_once 'includes/header.php';
                         <div class="produk-footer">
                             <span class="produk-pelapor"><?php echo aman($baris['nama_pelapor']); ?></span>
                             <div class="produk-aksi">
-                                <?php if ($boleh_kelola): ?>
-                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn-ikon btn-edit" title="Edit Laporan">
+                                <?php if ($boleh_edit): ?>
+                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn-ikon btn-edit" title="<?php echo $is_admin ? 'Edit Laporan' : 'Perbaiki Laporan'; ?>">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M12 20h9"></path>
                                             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
                                         </svg>
                                     </a>
-                                    <a
-                                        href="laporan.php?aksi=hapus&id=<?php echo (int) $baris['id_laporan']; ?>"
-                                        class="btn-ikon btn-bahaya"
-                                        title="Hapus Laporan"
-                                        onclick="return konfirmasiHapus(this, 'Yakin ingin menghapus data ini?')"
+                                <?php endif; ?>
+                                <?php if ($boleh_hapus): ?>
+                                    <form
+                                        method="POST"
+                                        action="laporan.php"
+                                        class="form-inline"
+                                        onsubmit="return konfirmasiHapusForm(this, 'Yakin ingin menghapus data ini?')"
                                     >
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                            <polyline points="3 6 5 6 21 6"></polyline>
-                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                                        </svg>
-                                    </a>
+                                        <input type="hidden" name="aksi" value="hapus">
+                                        <input type="hidden" name="id" value="<?php echo (int) $baris['id_laporan']; ?>">
+                                        <input type="hidden" name="kembali" value="<?php echo $milik === 'saya' ? 'laporan.php?milik=saya' : 'laporan.php'; ?>">
+                                        <button type="submit" class="btn-ikon btn-bahaya" title="Hapus Laporan">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                <polyline points="3 6 5 6 21 6"></polyline>
+                                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                            </svg>
+                                        </button>
+                                    </form>
                                 <?php endif; ?>
                                 <a href="detail_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-utama btn-kecil btn-pil">Lihat Detail</a>
                             </div>
@@ -487,11 +569,13 @@ require_once 'includes/header.php';
                 </thead>
                 <tbody>
                     <?php
-                    $no = 1;
+                    $no = $pg['offset'] + 1;
                     foreach ($daftar_laporan as $baris):
-                        $info_kat     = katalog_kategori_info($baris['nama_kategori']);
-                        $jalur_foto   = tampilkan_foto_barang($baris['foto'] ?? '');
-                        $boleh_kelola = $is_admin || ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                        $info_kat    = katalog_kategori_info($baris['nama_kategori']);
+                        $jalur_foto  = tampilkan_foto_barang($baris['foto'] ?? '');
+                        $is_pemilik  = ($nim_user !== '' && $baris['nim_pelapor'] === $nim_user);
+                        $boleh_edit  = $is_admin || ($is_pemilik && ($baris['status_verifikasi'] ?? 'Valid') === 'Tidak Valid');
+                        $boleh_hapus = $is_admin || $is_pemilik;
                     ?>
                         <tr>
                             <td class="teks-redup"><?php echo $no++; ?></td>
@@ -500,7 +584,7 @@ require_once 'includes/header.php';
                             <td>
                                 <div class="tabel-item-wrap">
                                     <?php if (!empty($jalur_foto)): ?>
-                                        <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="tabel-thumb" loading="lazy">
+                                        <img src="<?php echo aman($jalur_foto); ?>" alt="<?php echo aman($baris['nama_barang']); ?>" class="tabel-thumb" loading="lazy" decoding="async" onerror="tanganiGambarRusak(this)">
                                     <?php else: ?>
                                         <span class="tabel-thumb-ikon <?php echo $info_kat['kelas']; ?>"><?php echo $info_kat['svg']; ?></span>
                                     <?php endif; ?>
@@ -520,13 +604,21 @@ require_once 'includes/header.php';
                             <td class="teks-kanan tanpa-putus">
                                 <a href="detail_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-sekunder btn-kecil btn-pil">Detail</a>
 
-                                <?php if ($boleh_kelola): ?>
-                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-edit btn-kecil btn-pil">Edit</a>
-                                    <a
-                                        href="laporan.php?aksi=hapus&id=<?php echo (int) $baris['id_laporan']; ?>"
-                                        class="btn btn-bahaya btn-kecil btn-pil"
-                                        onclick="return konfirmasiHapus(this, 'Yakin ingin menghapus data ini?')"
-                                    >Hapus</a>
+                                <?php if ($boleh_edit): ?>
+                                    <a href="edit_laporan.php?id=<?php echo (int) $baris['id_laporan']; ?>" class="btn btn-edit btn-kecil btn-pil"><?php echo $is_admin ? 'Edit' : 'Perbaiki Laporan'; ?></a>
+                                <?php endif; ?>
+                                <?php if ($boleh_hapus): ?>
+                                    <form
+                                        method="POST"
+                                        action="laporan.php"
+                                        class="form-inline"
+                                        onsubmit="return konfirmasiHapusForm(this, 'Yakin ingin menghapus data ini?')"
+                                    >
+                                        <input type="hidden" name="aksi" value="hapus">
+                                        <input type="hidden" name="id" value="<?php echo (int) $baris['id_laporan']; ?>">
+                                        <input type="hidden" name="kembali" value="<?php echo $milik === 'saya' ? 'laporan.php?milik=saya' : 'laporan.php'; ?>">
+                                        <button type="submit" class="btn btn-bahaya btn-kecil btn-pil">Hapus</button>
+                                    </form>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -534,6 +626,23 @@ require_once 'includes/header.php';
                 </tbody>
             </table>
         </div>
+
+        <?php
+        echo render_pagination(
+            $pg,
+            'laporan.php',
+            [
+                'q'           => $q,
+                'milik'       => $milik,
+                'id_kategori' => $id_kategori > 0 ? $id_kategori : '',
+                'lokasi'      => $lokasi,
+                'tipe'        => $tipe,
+                'status'      => $status,
+                'verifikasi'  => $filter_verif,
+            ],
+            $milik === 'saya' ? 'laporan saya' : 'laporan'
+        );
+        ?>
     <?php endif; ?>
 </section>
 

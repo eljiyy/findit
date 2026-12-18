@@ -44,7 +44,7 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
 
     $stmt_notif = @mysqli_prepare(
         $koneksi,
-        "SELECT id_notifikasi, jenis, pesan, tautan, sudah_dibaca, waktu
+        "SELECT id_notifikasi, jenis, judul, pesan, tautan, sudah_dibaca, waktu
          FROM notifikasi
          WHERE id_user = ?
          ORDER BY waktu DESC, id_notifikasi DESC
@@ -70,7 +70,7 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/style.css?v=21">
+    <link rel="stylesheet" href="assets/css/style.css?v=25">
 </head>
 <body class="<?php echo $is_auth_page ? 'halaman-auth' : 'halaman-dalam'; ?>">
 
@@ -135,7 +135,7 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
                             <a href="index.php" class="navbar-link <?php echo $halaman_aktif === 'index.php' ? 'aktif' : ''; ?>">Beranda</a>
                         </li>
                         <li>
-                            <a href="laporan.php" class="navbar-link <?php echo (in_array($halaman_aktif, ['laporan.php', 'detail_laporan.php', 'edit_laporan.php']) && !$is_milik_saya) ? 'aktif' : ''; ?>">Daftar Laporan</a>
+                            <a href="laporan.php" class="navbar-link <?php echo (in_array($halaman_aktif, ['laporan.php', 'detail_laporan.php', 'edit_laporan.php']) && !$is_milik_saya) ? 'aktif' : ''; ?>">Laporan Lengkap</a>
                         </li>
                         <li>
                             <a href="tambah_laporan.php" class="navbar-link <?php echo $halaman_aktif === 'tambah_laporan.php' ? 'aktif' : ''; ?>">Tambah Laporan</a>
@@ -160,51 +160,38 @@ if (!$is_auth_page && isset($_SESSION['id_user']) && isset($koneksi)) {
 
                         <div class="notif-panel" id="panelNotifikasi">
                             <div class="notif-panel-header">
-                                <span class="teks-tebal">Aktivitas Saya</span>
-                                <?php if ($jumlah_belum_dibaca > 0): ?>
-                                    <a href="baca_notifikasi.php?semua=1" class="notif-tandai-semua" onclick="return tandaiSemuaNotif(event, this)">Tandai semua dibaca</a>
-                                <?php endif; ?>
+                                <span class="notif-panel-judul">Notifikasi</span>
+                                <div class="notif-header-aksi">
+                                    <?php if ($jumlah_belum_dibaca > 0): ?>
+                                        <a href="baca_notifikasi.php?semua=1" class="notif-aksi-teks" onclick="return tandaiSemuaNotif(event, this)">Tandai semua dibaca</a>
+                                    <?php endif; ?>
+                                    <button type="button" class="notif-aksi-teks" onclick="tutupPanelNotifikasi()">Tutup</button>
+                                </div>
                             </div>
 
                             <div class="notif-daftar">
                                 <?php if (count($daftar_notifikasi) === 0): ?>
-                                    <div class="notif-kosong">Belum ada aktivitas terbaru.</div>
+                                    <div class="notif-kosong">Belum ada notifikasi untuk akun Anda.</div>
                                 <?php else: ?>
                                     <?php foreach ($daftar_notifikasi as $notif): ?>
                                         <?php
-                                        $jenis      = $notif['jenis'];
-                                        $kelas_ikon = 'notif-ikon-akun';
-                                        $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path></svg>';
-
-                                        if ($jenis === 'tambah') {
-                                            $kelas_ikon = 'notif-ikon-tambah';
-                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-                                        } elseif ($jenis === 'edit') {
-                                            $kelas_ikon = 'notif-ikon-edit';
-                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>';
-                                        } elseif ($jenis === 'hapus') {
-                                            $kelas_ikon = 'notif-ikon-hapus';
-                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>';
-                                        } elseif ($jenis === 'status' || $jenis === 'valid') {
-                                            $kelas_ikon = 'notif-ikon-status';
-                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-                                        } elseif ($jenis === 'tidak_valid') {
-                                            $kelas_ikon = 'notif-ikon-hapus';
-                                            $svg_ikon   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-                                        }
+                                        $isi_notif    = pecah_isi_notifikasi($notif);
+                                        $belum_dibaca = ((int) $notif['sudah_dibaca'] === 0);
                                         ?>
-                                        <a href="baca_notifikasi.php?id=<?php echo (int) $notif['id_notifikasi']; ?>" class="notif-item <?php echo ((int) $notif['sudah_dibaca'] === 0) ? 'belum-dibaca' : ''; ?>">
-                                            <span class="notif-ikon <?php echo $kelas_ikon; ?>"><?php echo $svg_ikon; ?></span>
-                                            <div class="notif-isi">
-                                                <div class="notif-pesan"><?php echo aman($notif['pesan']); ?></div>
-                                                <div class="notif-waktu"><?php echo aman(waktu_relatif($notif['waktu'])); ?></div>
+                                        <div class="notif-item <?php echo $belum_dibaca ? 'belum-dibaca' : ''; ?>">
+                                            <div class="notif-judul"><?php echo aman($isi_notif['judul']); ?></div>
+                                            <div class="notif-detail"><?php echo aman($isi_notif['detail']); ?></div>
+                                            <div class="notif-meta-baris">
+                                                <span class="notif-waktu"><?php echo aman(waktu_relatif($notif['waktu'])); ?></span>
+                                                <a href="baca_notifikasi.php?id=<?php echo (int) $notif['id_notifikasi']; ?>" class="notif-link-detail">Lihat detail notifikasi</a>
                                             </div>
-                                            <?php if ((int) $notif['sudah_dibaca'] === 0): ?>
-                                                <span class="notif-titik"></span>
-                                            <?php endif; ?>
-                                        </a>
+                                        </div>
                                     <?php endforeach; ?>
                                 <?php endif; ?>
+                            </div>
+
+                            <div class="notif-panel-footer">
+                                <a href="notifikasi.php" class="notif-lihat-semua">Lihat semua</a>
                             </div>
                         </div>
                     </div>
