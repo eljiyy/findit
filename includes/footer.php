@@ -37,6 +37,6 @@
     </div>
 </div>
 
-<script src="assets/js/script.js?v=24"></script>
+<script src="assets/js/script.js?v=25"></script>
 </body>
 </html>

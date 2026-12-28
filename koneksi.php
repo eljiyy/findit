@@ -231,12 +231,12 @@ function validasi_kontak($kontak)
     }
 
     $bersih = preg_replace('/[\s-]+/', '', $nilai);
-    if (preg_match('/^08[0-9]{8,13}$/', $bersih)) {
+    if (preg_match('/^08[0-9]{8,11}$/', $bersih)) {
         return true;
     }
-    if (preg_match('/^\+62[1-9][0-9]{7,12}$/', $bersih)) {
+    if (preg_match('/^\+62[1-9][0-9]{7,10}$/', $bersih)) {
         $jumlah_digit = strlen(substr($bersih, 1));
-        return ($jumlah_digit >= 10 && $jumlah_digit <= 15);
+        return ($jumlah_digit >= 10 && $jumlah_digit <= 13);
     }
     return false;
 }

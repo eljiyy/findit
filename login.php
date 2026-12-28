@@ -239,6 +239,6 @@ require_once 'includes/header.php';
 </section>
 
 </main>
-<script src="assets/js/script.js?v=24"></script>
+<script src="assets/js/script.js?v=25"></script>
 </body>
 </html>

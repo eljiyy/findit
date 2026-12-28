@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($nama === '' || $nim === '' || $kontak === '') {
         $error = "Nama Lengkap, NIM / Identitas, dan No. HP / WhatsApp wajib diisi!";
     } elseif (!validasi_kontak($kontak)) {
-        $error = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
+        $error = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-13 digit) atau alamat email yang benar.";
     } elseif ($mode_edit && $id_edit <= 0) {
         $error = "ID pelapor tidak valid.";
     } else {

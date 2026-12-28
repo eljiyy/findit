@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($nama === '' || $nim === '') {
             $error_profil = "Nama Lengkap dan {$label_identitas} wajib diisi!";
         } elseif ($no_hp !== '' && !validasi_kontak($no_hp)) {
-            $error_profil = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
+            $error_profil = "Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-13 digit) atau alamat email yang benar.";
         } else {
             $stmt_dup = mysqli_prepare($koneksi, "SELECT id_user FROM users WHERE nim = ? AND id_user <> ? LIMIT 1");
             mysqli_stmt_bind_param($stmt_dup, "si", $nim, $id_user);

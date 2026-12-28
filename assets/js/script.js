@@ -279,12 +279,12 @@ function validasiKontakKlien(nilai) {
         return true;
     }
     const bersih = teks.replace(/[\s-]+/g, "");
-    if (/^08[0-9]{8,13}$/.test(bersih)) {
+    if (/^08[0-9]{8,11}$/.test(bersih)) {
         return true;
     }
-    if (/^\+62[1-9][0-9]{7,12}$/.test(bersih)) {
+    if (/^\+62[1-9][0-9]{7,10}$/.test(bersih)) {
         const jmlDigit = bersih.substring(1).length;
-        return jmlDigit >= 10 && jmlDigit <= 15;
+        return jmlDigit >= 10 && jmlDigit <= 13;
     }
     return false;
 }
@@ -452,7 +452,7 @@ function validasiForm(form) {
         const isi = String(kolomKontak.value || "").trim();
         if (isi !== "" && !validasiKontakKlien(isi)) {
             kolomKontak.classList.add("input-error");
-            daftarPesan.push("Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.");
+            daftarPesan.push("Kontak tidak valid! Gunakan nomor HP berawalan 08... atau +62... (10-13 digit) atau alamat email yang benar.");
             if (!elemenPertama) {
                 elemenPertama = kolomKontak;
             }
