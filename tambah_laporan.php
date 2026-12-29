@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($kontak === '') {
         $error = "Kolom Kontak Pelapor wajib diisi!";
     } elseif (!validasi_kontak($kontak)) {
-        $error = "Kontak tidak valid! Isi dengan nomor HP berawalan 08... atau +62... (10-15 digit) atau alamat email yang benar.";
+        $error = "Kontak tidak valid! Isi dengan nomor HP berawalan 08... atau +62... (10-13 digit) atau alamat email yang benar.";
     } elseif (!in_array($status, $daftar_status, true)) {
         $error = "Pilihan status laporan tidak valid.";
     } elseif ($is_admin && !in_array($status_verifikasi, $daftar_verifikasi, true)) {
